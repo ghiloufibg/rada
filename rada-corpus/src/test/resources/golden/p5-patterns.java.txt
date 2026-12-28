@@ -1,0 +1,84 @@
+public class Fixture {
+    static int area(Fixture.Shape s) {
+        return switch (s) {
+            case Fixture.Circle c -> 3 * c.r() * c.r();
+            case Fixture.Square q -> q.side() * q.side();
+            case Fixture.Tri t -> t.b() * t.h() / 2;
+        };
+    }
+
+    static String size(Fixture.Shape s) {
+        return switch (s) {
+            case Fixture.Circle c when c.r() > 10 -> "big circle";
+            case Fixture.Circle c -> "circle";
+            case Fixture.Square q when q.side() > 5 && q.side() < 100 -> "mid square";
+            case Fixture.Square q -> "square";
+            case Fixture.Tri t -> "tri";
+        };
+    }
+
+    static String describe(Object o) {
+        switch (o) {
+            case Integer i when i > 5:
+                return "big";
+            case Integer i:
+                return "int";
+            case String t:
+                return "str".concat(t);
+            case null:
+                return "null";
+            default:
+                return "other";
+        }
+    }
+
+    static String exhaustiveStatement(Fixture.Shape s) {
+        String r = "";
+        switch (s) {
+            case Fixture.Circle c:
+                r = "c";
+                return r;
+            case Fixture.Square q:
+                r = "s";
+                return r;
+            case Fixture.Tri t:
+                r = "t";
+                return r;
+        }
+    }
+
+    static int inLoop(Object[] items) {
+        int total = 0;
+        for (Object item : items) {
+            switch (item) {
+                case Integer i when i < 0:
+                    break;
+                case Integer i:
+                    total += i;
+                    break;
+                case String s:
+                    total += s.length();
+                    break;
+                default:
+                    total += 100;
+            }
+        }
+        return total;
+    }
+
+    public static String run() {
+        return "" + Fixture.area(new Fixture.Circle(2)) + Fixture.area(new Fixture.Square(3)) + Fixture.area(new Fixture.Tri(4, 5)) + '|' + Fixture.size(new Fixture.Circle(11)) + Fixture.size(new Fixture.Circle(1)) + Fixture.size(new Fixture.Square(6)) + Fixture.size(new Fixture.Square(200)) + Fixture.size(new Fixture.Tri(1, 1)) + '|' + Fixture.describe(Integer.valueOf(9)) + Fixture.describe(Integer.valueOf(1)) + Fixture.describe("x") + Fixture.describe(null) + Fixture.describe(Double.valueOf(2.5)) + '|' + Fixture.exhaustiveStatement(new Fixture.Circle(1)) + Fixture.exhaustiveStatement(new Fixture.Tri(1, 1)) + '|' + Fixture.inLoop(new Object[] {Integer.valueOf(5), Integer.valueOf(-3), "four", Double.valueOf(2.0)});
+    }
+
+    record Circle(int r) implements Fixture.Shape {
+    }
+
+    record Square(int side) implements Fixture.Shape {
+    }
+
+    record Tri(int b, int h) implements Fixture.Shape {
+    }
+
+    sealed interface Shape permits Fixture.Circle, Fixture.Square, Fixture.Tri {
+    }
+}

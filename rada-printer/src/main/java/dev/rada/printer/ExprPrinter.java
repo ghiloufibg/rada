@@ -88,6 +88,16 @@ final class ExprPrinter {
       case Expr.RecordMethod r -> throw new RadaPrintException("Record method leaked into output");
       case Expr.GenericCast g -> "(" + names.name(g.target()) + ") " + print(g.operand(), UNARY);
       case Expr.SwitchExpr s -> switchExpression(s);
+      case Expr.TypePattern p ->
+          names.name(p.patternType())
+              + " "
+              + p.binding().name()
+              + (p.guard() == null ? "" : " when " + print(p.guard()));
+      case Expr.TypeSwitchIndex t ->
+          throw new RadaPrintException(
+              "Pattern switch was not recovered ("
+                  + t.labels().size()
+                  + " labels; record patterns are not supported)");
       case Binary b -> {
         final int p = b.op().precedence;
         yield print(b.left(), p) + " " + b.op().symbol + " " + print(b.right(), p + 1);

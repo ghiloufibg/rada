@@ -20,6 +20,8 @@ import dev.rada.ir.Expr.New;
 import dev.rada.ir.Expr.NewArray;
 import dev.rada.ir.Expr.RecordMethod;
 import dev.rada.ir.Expr.SwitchExpr;
+import dev.rada.ir.Expr.TypePattern;
+import dev.rada.ir.Expr.TypeSwitchIndex;
 import dev.rada.ir.Expr.Unary;
 import dev.rada.ir.Expr.UnaryOp;
 import dev.rada.ir.Expr.Uninit;
@@ -78,6 +80,8 @@ public final class Exprs {
       case LambdaExpr l -> Stmts.mentions(l.body(), v);
       case MethodRef r -> r.receiver() != null && mentions(r.receiver(), v);
       case RecordMethod r -> false;
+      case TypeSwitchIndex t -> mentions(t.subject(), v) || mentions(t.restart(), v);
+      case TypePattern p -> v.equals(p.binding()) || (p.guard() != null && mentions(p.guard(), v));
       case GenericCast g -> mentions(g.operand(), v);
       case SwitchExpr s ->
           mentions(s.selector(), v)
@@ -144,6 +148,11 @@ public final class Exprs {
                   r.owner(),
                   r.name());
           case RecordMethod r -> r;
+          case TypePattern p ->
+              new TypePattern(
+                  p.patternType(), p.binding(), p.guard() == null ? null : transform(p.guard(), f));
+          case TypeSwitchIndex t ->
+              new TypeSwitchIndex(transform(t.subject(), f), transform(t.restart(), f), t.labels());
           case GenericCast g -> new GenericCast(g.target(), g.erased(), transform(g.operand(), f));
           case SwitchExpr s ->
               new SwitchExpr(

@@ -30,6 +30,17 @@ public final class DeclarationPlacement {
             case Stmt.Declare d -> introduced.add(d.variable());
             case Stmt.ForEach f -> introduced.add(f.variable());
             case Stmt.Try t -> t.catches().forEach(c -> introduced.add(c.variable()));
+            case Stmt.Switch sw ->
+                sw.cases()
+                    .forEach(
+                        c ->
+                            c.labels()
+                                .forEach(
+                                    l -> {
+                                      if (l instanceof Expr.TypePattern p) {
+                                        introduced.add(p.binding());
+                                      }
+                                    }));
             default -> {}
           }
           for (final Expr e : Stmts.expressions(s)) {

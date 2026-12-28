@@ -7,6 +7,7 @@ import dev.rada.ir.Expr.BinaryOp;
 import dev.rada.ir.Exprs;
 import dev.rada.ir.Stmt;
 import dev.rada.ir.Types;
+import dev.rada.ir.Variable;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -68,6 +69,55 @@ final class FlowGraph {
     nodes.keySet().forEach(id -> result.put(id, new ArrayList<>()));
     nodes.forEach((id, n) -> n.terminator().successors().forEach(s -> result.get(s).add(id)));
     return result;
+  }
+
+  /**
+   * A {@code when} guard compiles to a test right after the binding whose failure branch stores the
+   * next restart index and jumps back to the pattern switch. Folding that edge into a Guard
+   * statement removes the loop and leaves a plain switch.
+   */
+  void foldPatternGuards() {
+    for (final int header : new ArrayList<>(nodes.keySet())) {
+      final Node head = nodes.get(header);
+      if (head == null
+          || !(head.terminator() instanceof Cfg.Terminator.Switch sw)
+          || !(sw.selector() instanceof Expr.TypeSwitchIndex index)
+          || !(index.restart() instanceof Expr.Var restart)) {
+        continue;
+      }
+      for (final int caseBlock : sw.successors()) {
+        final Node node = nodes.get(caseBlock);
+        if (node == null || !(node.terminator() instanceof Cfg.Terminator.Branch b)) {
+          continue;
+        }
+        final boolean falseRestarts = restartsAt(b.whenFalse(), header, restart.variable());
+        final boolean trueRestarts = restartsAt(b.whenTrue(), header, restart.variable());
+        if (falseRestarts == trueRestarts) {
+          continue;
+        }
+        final Expr guard = falseRestarts ? b.condition() : Exprs.negate(b.condition());
+        final int body = falseRestarts ? b.whenTrue() : b.whenFalse();
+        final int failure = falseRestarts ? b.whenFalse() : b.whenTrue();
+        final List<Stmt> statements = new ArrayList<>(node.statements());
+        statements.add(new Stmt.Guard(guard));
+        nodes.put(caseBlock, new Node(statements, new Cfg.Terminator.Goto(body)));
+        if (predecessors().get(failure).isEmpty()) {
+          nodes.remove(failure);
+        }
+      }
+    }
+  }
+
+  /** A block that only stores a restart index and returns to the pattern switch. */
+  private boolean restartsAt(final int block, final int header, final Variable restart) {
+    final Node node = nodes.get(block);
+    return node != null
+        && node.statements().size() == 1
+        && node.statements().get(0) instanceof Stmt.Assign a
+        && a.target().equals(new Expr.Var(restart))
+        && a.value() instanceof Expr.Literal
+        && node.terminator() instanceof Cfg.Terminator.Goto g
+        && g.target() == header;
   }
 
   /**

@@ -14,6 +14,12 @@ public sealed interface Stmt {
   /** value is null for void methods. */
   record Return(Expr value) implements Stmt {}
 
+  /**
+   * Evaluated right after a pattern matched: when false, the switch resumes with the next label.
+   * Only exists between structuring and pattern switch recovery.
+   */
+  record Guard(Expr condition) implements Stmt {}
+
   /** message is null when the assertion has none. */
   record Assert(Expr condition, Expr message) implements Stmt {}
 

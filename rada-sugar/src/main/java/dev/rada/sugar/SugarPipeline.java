@@ -40,6 +40,7 @@ public final class SugarPipeline {
     if (body.thisVariable() != null) {
       declared.add(body.thisVariable());
     }
+    s = PatternSwitchRecovery.apply(s);
     s = DeclarationPlacement.apply(s, declared);
     s = ForLoopRecovery.apply(s);
     s = ForEachRecovery.apply(s);

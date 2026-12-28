@@ -21,6 +21,7 @@ public final class Structurer {
       graph.foldPatternBindings();
     }
     graph.mergeConditions();
+    graph.foldPatternGuards();
     try {
       return new Emitter(graph, TryGroups.build(body.cfg())).run();
     } catch (final Emitter.Unstructured e) {

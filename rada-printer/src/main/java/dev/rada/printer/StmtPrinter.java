@@ -48,6 +48,8 @@ final class StmtPrinter {
       case Stmt.Return r ->
           line(depth, r.value() == null ? "return;" : "return " + expr.print(r.value()) + ";");
       case Stmt.Throw t -> line(depth, "throw " + expr.print(t.value()) + ";");
+      case Stmt.Guard g ->
+          throw new dev.rada.core.RadaPrintException("Pattern guard was not recovered");
       case Stmt.Assert a ->
           line(
               depth,

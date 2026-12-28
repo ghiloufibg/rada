@@ -33,7 +33,8 @@ class GoldenOutputTest {
           "p4-inner",
           "p5-generics",
           "p5-switch",
-          "p5-modern");
+          "p5-modern",
+          "p5-patterns");
 
   static Stream<String> fixtures() {
     return FIXTURES.stream();

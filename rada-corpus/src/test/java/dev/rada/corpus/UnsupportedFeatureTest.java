@@ -20,8 +20,8 @@ class UnsupportedFeatureTest {
 
         static int area(Shape shape) {
           return switch (shape) {
-            case Circle c -> 3 * c.r() * c.r();
-            case Square q -> q.s() * q.s();
+            case Circle(int radius) -> 3 * radius * radius;
+            case Square(int side) -> side * side;
           };
         }
 
@@ -36,8 +36,8 @@ class UnsupportedFeatureTest {
       """;
 
   @Test
-  void a_pattern_matching_switch_becomes_a_placeholder_and_the_class_still_decompiles(
-      @TempDir final Path dir) throws IOException {
+  void a_record_deconstruction_pattern_degrades_without_breaking_the_class(@TempDir final Path dir)
+      throws IOException {
     final Path sources = dir.resolve("src");
     Files.createDirectories(sources);
     Files.writeString(sources.resolve("Fixture.java"), PATTERN_SWITCH);
@@ -50,8 +50,8 @@ class UnsupportedFeatureTest {
 
     assertThat(source)
         .contains("static int area(")
-        .contains("// Rada: could not decompile this method")
-        .contains("typeSwitch")
+        .contains("// Rada: could not print this method")
+        .contains("Pattern switch was not recovered")
         .contains("static int other(int x)")
         .contains("return x + 1;");
 

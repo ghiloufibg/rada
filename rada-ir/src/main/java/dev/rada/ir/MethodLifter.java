@@ -528,6 +528,14 @@ public final class MethodLifter {
         stack.add(lambda(entry.name().stringValue(), type, bootstrap.arguments(), args));
       } else if (factory.equals("Ljava/lang/runtime/ObjectMethods;")) {
         stack.add(new Expr.RecordMethod(entry.name().stringValue(), type.returnType()));
+      } else if (factory.equals("Ljava/lang/runtime/SwitchBootstraps;")
+          && method.equals("typeSwitch")) {
+        final List<Object> labels = new ArrayList<>();
+        for (final var label : bootstrap.arguments()) {
+          labels.add(label.constantValue());
+        }
+        stack.add(new Expr.TypeSwitchIndex(args.get(0), args.get(1), labels));
+
       } else {
         throw new RadaException("Unsupported invokedynamic bootstrap " + factory + "." + method);
       }

@@ -217,4 +217,27 @@ public sealed interface Expr {
 
   /** The compiler-generated record method ({@code toString}, {@code hashCode}, {@code equals}). */
   record RecordMethod(String name, ClassDesc type) implements Expr {}
+
+  /**
+   * The index javac computes for a pattern switch: which label matches the subject, searching from
+   * restart. Labels are ClassDesc, String, Integer or enum constants; it only exists transiently.
+   */
+  record TypeSwitchIndex(Expr subject, Expr restart, List<Object> labels) implements Expr {
+    public TypeSwitchIndex {
+      labels = List.copyOf(labels);
+    }
+
+    @Override
+    public ClassDesc type() {
+      return Types.INT;
+    }
+  }
+
+  /** A type pattern used as a case label, with its optional {@code when} guard. */
+  record TypePattern(ClassDesc patternType, Variable binding, Expr guard) implements Expr {
+    @Override
+    public ClassDesc type() {
+      return patternType;
+    }
+  }
 }
