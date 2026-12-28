@@ -16,6 +16,7 @@ mvn verify                                          # format check, checkstyle, 
 mvn -pl rada-corpus test -Dtest=RadaRoundTripTest   # the main oracle: ~115 round-trip cases
 mvn -pl rada-corpus test -Dtest=GoldenOutputTest -Drada.golden.update=true   # refresh golden files, then read the diff
 mvn -pl rada-corpus test -Dtest=RealWorldValidationTest -Drada.realworld=true   # needs network; writes target/realworld/report.md
+scripts/commons-lang/run.sh                          # after the real-world run: Commons Lang's own tests on the recompiled output
 mvn com.spotify.fmt:fmt-maven-plugin:format         # google-java-format; the build fails on unformatted code
 ```
 
@@ -37,7 +38,7 @@ A pipeline of immutable-tree transformations, in this order (`Decompiler` in `ra
    `StateMachine` is the fallback for unstructurable graphs without exception handlers.
 4. `rada-types` and `rada-sugar`: passes listed in `SugarPipeline`, whose order matters (temp
    inlining before ternary recovery, declaration placement before `for`/foreach/switch recovery).
-5. `rada-cli`: class-level recovery that needs several methods or classes: `LambdaInlining`,
+5. `rada-cli`: class-level recovery that needs several methods or classes: `LambdaInlining`, `OverloadCasts`,
    `EnumRecovery`, `RecordRecovery`, `FieldInitializers`, `GenericCasts`, nesting registry.
 6. `rada-printer`: `JavaPrinter`/`StmtPrinter`/`ExprPrinter`; multi-line expressions (lambda and
    switch-expression bodies) use relative indentation that `StmtPrinter.line` re-indents.

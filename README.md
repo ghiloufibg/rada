@@ -72,40 +72,76 @@ class files are skipped with a message (`--fail-fast` turns any failure into an 
   with handlers, unsupported features.
 - **Real-world** (needs network, several minutes): `mvn -pl rada-corpus test
   -Dtest=RealWorldValidationTest -Drada.realworld=true` writes
-  `rada-corpus/target/realworld/report.md`.
+  `rada-corpus/target/realworld/report.md`. Afterwards `scripts/commons-lang/run.sh` runs Commons
+  Lang's own test suite against the recompiled output (about eight minutes).
 
 ## Real-world results
 
-Apache Commons Lang 3.17.0 (395 classes), decompiled and recompiled with `javac --release 8`.
-Files with syntax errors are counted as failures and left out of the semantic pass, because
-`javac` attributes nothing after a parse error. "Clean" means the file compiled without errors.
-This measures whether the output compiles. **It does not measure behaviour**: Commons Lang's own
-test suite was not run against the recompiled code.
+Two libraries, decompiled and recompiled with `javac --release 8`. "Clean" means the file compiled
+without errors; files with syntax errors count as failures and are left out of the semantic pass,
+because `javac` attributes nothing after a parse error. Numbers come from
+`RealWorldValidationTest` (see Tests) and are from the last run, not a promise.
 
-| Decompiler | Source files | Clean | Compile errors | Time |
-|---|---|---|---|---|
-| Vineflower 1.12.0 | 249 | 237 (95.2%) | 19 | 9.2 s |
-| **Ráða** | 231 | 199 (86.1%) | 83 | 2.6 s |
-| CFR 0.152 | 249 | 204 (81.9%) | 332 | 8.0 s |
+| Library | Decompiler | Files | Clean | Compile errors | Time |
+|---|---|---|---|---|---|
+| Commons Lang 3.17.0 | Vineflower 1.12.0 | 249 | 237 (95.2%) | 19 | 8.8 s |
+| | **Ráða** | 231 | 213 (92.2%) | 35 | 3.7 s |
+| | CFR 0.152 | 249 | 204 (81.9%) | 332 | 9.9 s |
+| Guava 23.3-jre | Vineflower 1.12.0 | 559 | 487 (87.1%) | 191 | 14.7 s |
+| | CFR 0.152 | 559 | 399 (71.4%) | 850 | 14.0 s |
+| | **Ráða** | 544 | 369 (67.8%) | 3,234 | 3.4 s |
 
-Ráða writes 18 fewer files because it skips `package-info` classes. Ten methods were replaced by
-a failure placeholder. Vineflower is clearly ahead on this metric.
+Ráða writes fewer files because it skips `package-info`. On Commons Lang no method needed a
+failure placeholder; on Guava 43 did. Vineflower is ahead on both libraries.
 
-Ráða's remaining errors are mostly generics (inference that the erased bytecode cannot show),
-member-ized inner classes that need an outer type variable, and a few methods that fall back to
-the dispatch loop.
+### Behaviour: Commons Lang's own tests
+
+Compiling is not the same as behaving, so `scripts/commons-lang/run.sh` runs Commons Lang's test
+suite (12,076 tests) twice: against the original jar, and against the classes `javac` builds from
+Ráða's output. Files that do not compile are left out of the recompiled set, and their classes
+come from the original jar, so the result speaks only for the rest.
+
+| | Tests passing | Tests failing |
+|---|---|---|
+| Original jar | 12,041 | 23 |
+| Recompiled from Ráða output | 12,041 | 23 |
+
+The same 23 fail in both (missing resource files and JDK-version assumptions of the test suite),
+so **no test that passes on the original fails on the recompiled code**. The recompiled set was
+210 of 231 files, 313 of the jar's 396 classes. It includes `StringUtils`, `ArrayUtils`,
+`NumberUtils`, `Fraction`, `DateUtils`, `Validate` and `SystemUtils`. The 21 files that stay on the
+original classes include `ObjectUtils`, `ClassUtils`, `ExceptionUtils`, `FastDateParser`,
+`reflect/TypeUtils` and `reflect/MethodUtils`, so those are not covered by this result.
+
+This run found real bugs that the fixtures had missed: a dropped `(Object)` cast that turned an
+overload call into infinite recursion, `(long) x * (long) y` losing both casts and silently
+overflowing, annotations not being decompiled at all, and enum switches through javac's
+`$SwitchMap$` helper class. Each is now covered by a fixture.
+
+Guava's own tests were **not** run: only 67.8% of its files recompile, and the published
+`guava-tests` artifact is for 23.3 and needs a separate set of test dependencies.
 
 ## Known limitations
 
-- **Pattern-matching `switch`** (`case Circle c ->`) is not recovered. It compiles to
-  `SwitchBootstraps.typeSwitch` with restart indices; such a method becomes a placeholder.
-- **Generics without debug information**: locals of generic type lose their types when the
-  `LocalVariableTypeTable` is stripped, so output for such classes can fail to compile.
-- **Inner, anonymous and local classes** are printed as static nested classes with explicit
-  `this$0` and `val$x` fields. This is correct and always compiles, but it is not the original
-  syntax, and it cannot refer to the outer class's type variables.
+- **Inner, anonymous and local classes** are printed as `static` nested classes with explicit
+  `this$0` and `val$x` fields and constructor parameters. That is correct and compiles, but it is
+  not the original syntax, and such a class cannot use the type variables of the class or method
+  around it. This is the cause of about two thirds of Ráða's Guava errors ("non-static type
+  variable K cannot be referenced from a static context"). Fixing it means real inner-class
+  recovery: anonymous bodies inline at their creation site, `Outer.this` for `this$0`, and
+  `outer.new Inner()` for creation.
+- **Generics are only as good as the class file.** Erased bytecode does not say which type
+  arguments a call used, so inference-dependent code (`Collectors.toMap`, chained generic calls)
+  can fail to compile; this accounts for most of the 35 Commons Lang errors. Locals of generic
+  type lose their types when the `LocalVariableTypeTable` is stripped.
+- **Record deconstruction patterns** (`case Circle(int r)`) are not recovered. Such a method
+  becomes a placeholder; type patterns with guards and `case null` are recovered.
 - **Instance field initialisers** stay as assignments in the constructor; only static ones are
   moved back.
+- **Methods with exception handlers that cannot be structured** become placeholders rather than
+  getting the dispatch-loop fallback, which cannot express handlers.
+- Overload disambiguation uses reflection for JDK types and the input classes only; for other
+  libraries on the classpath an ambiguity may need a cast that is not emitted.
 - Not built: IDE plugin, line-number mapping, Kotlin metadata, obfuscated-code heuristics.
 
 ## Name

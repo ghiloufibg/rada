@@ -96,6 +96,13 @@ public final class ForLoopRecovery {
         continue;
       }
       final List<Stmt> newBody = parts.hasUpdates() ? body : body.subList(0, body.size() - count);
+      if (declaresDifferentTypes(inits)) {
+        // `for (long a = 1, int b = 2; ...)` is not Java: one declaration has one type
+        if (parts.hasUpdates()) {
+          return null;
+        }
+        continue;
+      }
       if (updatesUseBodyDeclarations(updateStatements, newBody)) {
         // `for (...; ...; i += f(x))` cannot see an `x` declared inside the body
         if (parts.hasUpdates()) {
@@ -107,6 +114,17 @@ public final class ForLoopRecovery {
           new Stmt.For(inits, parts.condition(), updateStatements, newBody), inits.size());
     }
     return null;
+  }
+
+  private static boolean declaresDifferentTypes(final List<Stmt> inits) {
+    final List<java.lang.constant.ClassDesc> types =
+        inits.stream()
+            .filter(s -> s instanceof Stmt.Declare)
+            .map(s -> ((Stmt.Declare) s).variable().type())
+            .distinct()
+            .toList();
+    final boolean mixesAssignments = inits.stream().anyMatch(s -> !(s instanceof Stmt.Declare));
+    return types.size() > 1 || (!types.isEmpty() && mixesAssignments);
   }
 
   private static boolean updatesUseBodyDeclarations(
