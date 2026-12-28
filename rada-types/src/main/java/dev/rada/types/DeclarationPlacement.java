@@ -32,6 +32,16 @@ public final class DeclarationPlacement {
             case Stmt.Try t -> t.catches().forEach(c -> introduced.add(c.variable()));
             default -> {}
           }
+          for (final Expr e : Stmts.expressions(s)) {
+            Exprs.transform(
+                e,
+                x -> {
+                  if (x instanceof Expr.InstanceOf io && io.binding() != null) {
+                    introduced.add(io.binding());
+                  }
+                  return x;
+                });
+          }
         });
     return place(body, introduced);
   }

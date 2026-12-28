@@ -366,7 +366,11 @@ final class Emitter {
     final boolean elseDiverges = Divergence.always(elsePart);
     if (thenDiverges && elseDiverges) {
       // Keep the arm that ends in `continue` as the fall-through: the cleanup pass then drops it.
-      final boolean flattenThen = endsWithContinue(thenPart) && !endsWithContinue(elsePart);
+      final boolean continueDecides = endsWithContinue(thenPart) != endsWithContinue(elsePart);
+      final boolean flattenThen =
+          continueDecides
+              ? endsWithContinue(thenPart)
+              : statementCount(thenPart) > statementCount(elsePart);
       emitGuard(br, thenPart, elsePart, flattenThen, out);
     } else if (thenDiverges) {
       emitGuard(br, thenPart, elsePart, false, out);
@@ -392,6 +396,12 @@ final class Emitter {
       out.add(new Stmt.If(br.condition(), thenPart, List.of()));
       out.addAll(elsePart);
     }
+  }
+
+  private static int statementCount(final List<Stmt> part) {
+    final int[] count = {0};
+    dev.rada.ir.Stmts.forEachStatement(part, s -> count[0]++);
+    return count[0];
   }
 
   private static boolean endsWithContinue(final List<Stmt> part) {

@@ -1,10 +1,13 @@
 package dev.rada.printer;
 
+import dev.rada.ir.GenericType;
 import dev.rada.ir.Types;
 import java.lang.constant.ClassDesc;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /** Turns types into source names and collects the imports they need. */
 final class TypeNamer {
@@ -39,6 +42,55 @@ final class TypeNamer {
       return name(type.componentType()) + "[]";
     }
     return className(Types.internalName(type));
+  }
+
+  /** The source spelling of a generic type; arguments of an enclosing type are not repeated. */
+  String name(final GenericType type) {
+    return switch (type) {
+      case GenericType.Primitive p -> p.type().displayName();
+      case GenericType.TypeVariable v -> v.name();
+      case GenericType.ArrayType a -> name(a.component()) + "[]";
+      case GenericType.Wildcard w ->
+          switch (w.kind()) {
+            case UNBOUNDED -> "?";
+            case EXTENDS -> "? extends " + name(w.bound());
+            case SUPER -> "? super " + name(w.bound());
+          };
+      case GenericType.ClassType c -> {
+        final String raw = name(c.raw());
+        yield c.arguments().isEmpty()
+            ? raw
+            : raw
+                + c.arguments().stream()
+                    .map(this::name)
+                    .collect(Collectors.joining(", ", "<", ">"));
+      }
+    };
+  }
+
+  /** {@code <T extends Comparable<T>, U>}, or the empty string without type parameters. */
+  String typeParameters(final List<GenericType.TypeParameter> parameters) {
+    if (parameters.isEmpty()) {
+      return "";
+    }
+    return parameters.stream()
+        .map(
+            p -> {
+              final List<GenericType> bounds =
+                  p.bounds().stream().filter(b -> !isObject(b)).toList();
+              return bounds.isEmpty()
+                  ? p.name()
+                  : p.name()
+                      + " extends "
+                      + bounds.stream().map(this::name).collect(Collectors.joining(" & "));
+            })
+        .collect(Collectors.joining(", ", "<", ">"));
+  }
+
+  private static boolean isObject(final GenericType t) {
+    return t instanceof GenericType.ClassType c
+        && c.arguments().isEmpty()
+        && c.raw().descriptorString().equals("Ljava/lang/Object;");
   }
 
   String className(final String internalName) {

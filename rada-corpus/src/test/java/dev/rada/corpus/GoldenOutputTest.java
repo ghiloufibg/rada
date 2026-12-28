@@ -30,7 +30,10 @@ class GoldenOutputTest {
           "p4-lambdas",
           "p4-enums",
           "p4-records",
-          "p4-inner");
+          "p4-inner",
+          "p5-generics",
+          "p5-switch",
+          "p5-modern");
 
   static Stream<String> fixtures() {
     return FIXTURES.stream();

@@ -1,0 +1,97 @@
+public class Fixture {
+    static int area(Fixture.Shape s) {
+        if (s instanceof Fixture.Circle c) {
+            return 3 * c.r() * c.r();
+        }
+        if (s instanceof Fixture.Square sq && sq.side() > 0) {
+            return sq.side() * sq.side();
+        }
+        if (!(s instanceof Fixture.Rect r)) {
+            return -1;
+        }
+        return r.w * r.h;
+    }
+
+    static String describe(Object o) {
+        if (o instanceof String t) {
+            return "s".concat(String.valueOf(t.length()));
+        }
+        if (!(o instanceof Integer i)) {
+            return "?";
+        }
+        return "i".concat(String.valueOf(i + 1));
+    }
+
+    static int days(int month) {
+        return switch (month) {
+            case 2 -> 28;
+            case 4, 6, 9, 11 -> 30;
+            default -> 31;
+        };
+    }
+
+    static String name(int n) {
+        String s = switch (n) {
+            case 1 -> "one";
+            case 2 -> "two";
+            default -> {
+                String t = "many";
+                yield t.concat("!");
+            }
+        };
+        return s;
+    }
+
+    static int oldStyle(int x) {
+        return switch (x) {
+            case 1 -> 10;
+            case 2 -> 20;
+            default -> 0;
+        };
+    }
+
+    static String level(Fixture.Level l) {
+        return switch (l) {
+            case LOW -> "low";
+            case HIGH -> "high";
+            default -> throw new MatchException(null, null);
+        };
+    }
+
+    static String text(String key) {
+        return switch (key) {
+            case "a", "b" -> "ab";
+            case "c" -> "c";
+            default -> throw new IllegalArgumentException(key);
+        };
+    }
+
+    public static String run() {
+        return "" + Fixture.area(new Fixture.Circle(2)) + Fixture.area(new Fixture.Square(3)) + Fixture.area(new Fixture.Square(-1)) + Fixture.area(new Fixture.Rect(2, 5)) + '|' + Fixture.describe("abc") + Fixture.describe(Integer.valueOf(41)) + Fixture.describe(Double.valueOf(1.5)) + '|' + Fixture.days(2) + Fixture.days(4) + Fixture.days(7) + '|' + Fixture.name(1) + Fixture.name(2) + Fixture.name(9) + '|' + Fixture.oldStyle(1) + Fixture.oldStyle(2) + Fixture.oldStyle(3) + '|' + Fixture.level(Fixture.Level.LOW) + Fixture.level(Fixture.Level.HIGH) + '|' + Fixture.text("a") + Fixture.text("c");
+    }
+
+    record Circle(int r) implements Fixture.Shape {
+    }
+
+    record Square(int side) implements Fixture.Shape {
+    }
+
+    static final class Rect implements Fixture.Shape {
+        final int w;
+
+        final int h;
+
+        Rect(int w, int h) {
+            this.w = w;
+            this.h = h;
+        }
+    }
+
+    enum Level {
+        LOW,
+        HIGH;
+    }
+
+    sealed interface Shape permits Fixture.Circle, Fixture.Square, Fixture.Rect {
+    }
+}

@@ -23,16 +23,16 @@ public class Fixture {
 
     static String multiCatch(int mode) {
         try {
-            if (mode != 0) {
-                if (mode != 1) {
-                    if (mode != 2) {
-                        return "none";
-                    }
-                    throw new UnsupportedOperationException("unsupported");
-                }
+            if (mode == 0) {
+                throw new IllegalStateException("state");
+            }
+            if (mode == 1) {
                 throw new IllegalArgumentException("argument");
             }
-            throw new IllegalStateException("state");
+            if (mode == 2) {
+                throw new UnsupportedOperationException("unsupported");
+            }
+            return "none";
         } catch (IllegalStateException | IllegalArgumentException e) {
             return "first:".concat(e.getMessage());
         } catch (RuntimeException e) {
@@ -88,11 +88,11 @@ public class Fixture {
 
     static int finallyReturn(StringBuilder log, boolean early) {
         try {
-            if (!early) {
-                log.append("late;");
-                return 2;
+            if (early) {
+                return 1;
             }
-            return 1;
+            log.append("late;");
+            return 2;
         } finally {
             log.append("cleanup;");
         }
@@ -117,13 +117,13 @@ public class Fixture {
         int total = 0;
         for (int i = 0; i < n; i++) {
             try {
-                if (i != 2) {
-                    if (i == 5) {
-                        break;
-                    }
-                    total += i;
+                if (i == 2) {
                     continue;
                 }
+                if (i == 5) {
+                    break;
+                }
+                total += i;
                 continue;
             } finally {
                 total += 100;

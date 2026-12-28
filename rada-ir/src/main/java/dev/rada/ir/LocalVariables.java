@@ -20,6 +20,7 @@ final class LocalVariables {
   private final Set<String> usedNames = new HashSet<>();
   private final Map<Integer, Variable> webVariables = new HashMap<>();
   private final int[] webOfInsn;
+  private final Map<Variable, GenericType> genericTypes = new HashMap<>();
   private int tempCounter;
 
   private final Variable thisVariable;
@@ -30,6 +31,7 @@ final class LocalVariables {
       final boolean isStatic,
       final MethodTypeDesc descriptor,
       final List<LocalVariable> table,
+      final List<java.lang.classfile.instruction.LocalVariableType> typeTable,
       final Map<Label, Integer> labelIndex,
       final LocalWebs.Result webs) {
     this.webOfInsn = webs.webOfInsn();
@@ -68,6 +70,7 @@ final class LocalVariables {
       }
       scopes.add(new Scope(scope.slot(), scope.start(), scope.end(), intern(scope.variable())));
     }
+    recordGenericTypes(typeTable, labelIndex);
   }
 
   Variable thisVariable() {
@@ -170,5 +173,41 @@ final class LocalVariables {
       s += Types.isWide(descriptor.parameterType(i)) ? 2 : 1;
     }
     return false;
+  }
+
+  Map<Variable, GenericType> genericTypes() {
+    return Map.copyOf(genericTypes);
+  }
+
+  private void recordGenericTypes(
+      final List<java.lang.classfile.instruction.LocalVariableType> typeTable,
+      final Map<Label, Integer> labelIndex) {
+    for (final var entry : typeTable) {
+      final int start = labelIndex.get(entry.startScope());
+      for (final Scope s : scopes) {
+        if (s.slot() == entry.slot()
+            && s.start() == start
+            && s.variable().name().startsWith(entry.name().stringValue())) {
+          try {
+            genericTypes.put(s.variable(), Signatures.parseField(entry.signature().stringValue()));
+          } catch (final RuntimeException e) {
+            // an unparseable signature just leaves the variable with its erased type
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * javac records a variable's scope only where it is definitely assigned, so some of its writes
+   * and reads have no table entry. They still belong to the same variable: everything connected to
+   * a named access through reaching definitions shares its name.
+   */
+  void bind(final int slot, final int insnIndex, final boolean store) {
+    final Variable named =
+        store ? find(slot, insnIndex + 1, insnIndex) : find(slot, insnIndex, insnIndex);
+    if (named != null && webOfInsn[insnIndex] >= 0) {
+      webVariables.putIfAbsent(webOfInsn[insnIndex], named);
+    }
   }
 }

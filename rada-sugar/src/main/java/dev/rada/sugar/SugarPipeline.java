@@ -41,6 +41,8 @@ public final class SugarPipeline {
     s = DeclarationPlacement.apply(s, declared);
     s = ForLoopRecovery.apply(s);
     s = ForEachRecovery.apply(s);
+    s = StringSwitchRecovery.apply(s);
+    s = SwitchExpressionRecovery.apply(s);
     return s;
   }
 }

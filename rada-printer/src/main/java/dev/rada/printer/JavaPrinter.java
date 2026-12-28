@@ -64,24 +64,43 @@ public final class JavaPrinter {
     final StringBuilder head = new StringBuilder(indent);
     head.append(classModifiers(unit, isInterface, isEnum, isRecord, depth > 0));
     head.append(isInterface ? "interface " : isEnum ? "enum " : isRecord ? "record " : "class ");
+    final var signature = ir.signature();
     head.append(unit.simpleName());
+    if (signature != null) {
+      head.append(names.typeParameters(signature.typeParameters()));
+    }
     if (isRecord) {
       head.append(
           ir.recordComponents().stream()
-              .map(c -> names.name(c.type()) + " " + c.name())
+              .map(
+                  c ->
+                      (c.signature() != null ? names.name(c.signature()) : names.name(c.type()))
+                          + " "
+                          + c.name())
               .collect(Collectors.joining(", ", "(", ")")));
     }
-    final List<ClassDesc> interfaces = new ArrayList<>(ir.interfaces());
+    final List<String> interfaces =
+        signature != null && signature.interfaces().size() == ir.interfaces().size()
+            ? signature.interfaces().stream().map(names::name).toList()
+            : ir.interfaces().stream().map(names::name).toList();
     if (!isInterface
         && !isEnum
         && !isRecord
         && ir.superclass() != null
         && !ir.superclass().equals(Types.OBJECT)) {
-      head.append(" extends ").append(names.name(ir.superclass()));
+      head.append(" extends ")
+          .append(
+              signature != null && signature.superclass() != null
+                  ? names.name(signature.superclass())
+                  : names.name(ir.superclass()));
     }
     if (!interfaces.isEmpty()) {
-      head.append(isInterface ? " extends " : " implements ")
-          .append(interfaces.stream().map(names::name).collect(Collectors.joining(", ")));
+      head.append(isInterface ? " extends " : " implements ").append(String.join(", ", interfaces));
+    }
+    if (ir.isSealed() && !isEnum) {
+      head.append(" permits ")
+          .append(
+              ir.permittedSubclasses().stream().map(names::name).collect(Collectors.joining(", ")));
     }
     out.append(head).append(" {\n");
 
@@ -195,6 +214,11 @@ public final class JavaPrinter {
     if (nested && !implicitlyStatic && (Flags.has(flags, Flags.STATIC) || unit.forceStatic())) {
       sb.append("static ");
     }
+    if (unit.ir().isSealed() && !isEnum) {
+      sb.append("sealed ");
+    } else if (unit.nonSealed()) {
+      sb.append("non-sealed ");
+    }
     if (Flags.has(flags, Flags.FINAL) && !isEnum && !isRecord) {
       sb.append("final ");
     }
@@ -218,7 +242,9 @@ public final class JavaPrinter {
         sb.append("transient ");
       }
     }
-    sb.append(names.name(f.type())).append(' ').append(f.name());
+    sb.append(f.signature() != null ? names.name(f.signature()) : names.name(f.type()))
+        .append(' ')
+        .append(f.name());
     if (f.constant() != null) {
       sb.append(" = ").append(constant(f));
     }
@@ -280,13 +306,22 @@ public final class JavaPrinter {
                   ? ""
                   : methodModifiers(
                       unit.ir(), flags, source.body() == null && source.failure() == null));
+      final var methodSignature = m.signature();
+      if (methodSignature != null && !methodSignature.typeParameters().isEmpty()) {
+        sb.append(names.typeParameters(methodSignature.typeParameters())).append(' ');
+      }
       if (isConstructor) {
         sb.append(unit.simpleName());
       } else {
-        sb.append(names.name(m.descriptor().returnType())).append(' ').append(m.name());
+        sb.append(
+                methodSignature != null
+                    ? names.name(methodSignature.returnType())
+                    : names.name(m.descriptor().returnType()))
+            .append(' ')
+            .append(m.name());
       }
       if (!source.compact()) {
-        sb.append('(').append(parameters(m, source)).append(')');
+        sb.append('(').append(parameters(unit.ir(), m, source)).append(')');
       }
       if (!m.exceptions().isEmpty()) {
         sb.append(" throws ")
@@ -312,6 +347,7 @@ public final class JavaPrinter {
               ? withoutImplicitSuper(body)
               : isStaticInit ? unqualifiedStaticTargets(body, unit.ir().type()) : body;
       final StringBuilder bodyText = new StringBuilder();
+      exprPrinter.useGenerics(source.genericTypes());
       try {
         new StmtPrinter(exprPrinter, names, bodyText).block(printable, depth + 1);
         sb.append(bodyText);
@@ -362,13 +398,20 @@ public final class JavaPrinter {
     return sb.toString();
   }
 
-  private String parameters(final ClassIr.MethodIr m, final ClassUnit.MethodSource source) {
+  private String parameters(
+      final ClassIr owner, final ClassIr.MethodIr m, final ClassUnit.MethodSource source) {
     final var descriptor = m.descriptor();
+    final var signature = m.signature();
+    final int offset = signatureOffset(owner, m, source);
     final List<String> parts = new ArrayList<>();
     for (int i = source.hiddenParameters(); i < descriptor.parameterCount(); i++) {
       final String name =
           i < source.parameterNames().size() ? source.parameterNames().get(i) : "arg" + i;
-      String type = names.name(descriptor.parameterType(i));
+      final int generic = i - offset;
+      String type =
+          signature != null && generic >= 0 && generic < signature.parameters().size()
+              ? names.name(signature.parameters().get(generic))
+              : names.name(descriptor.parameterType(i));
       if (Flags.has(m.flags(), Flags.VARARGS)
           && i == descriptor.parameterCount() - 1
           && type.endsWith("[]")) {
@@ -377,6 +420,25 @@ public final class JavaPrinter {
       parts.add(type + " " + name);
     }
     return String.join(", ", parts);
+  }
+
+  /**
+   * The Signature attribute lists only the parameters written in source, so it is shorter than the
+   * descriptor for constructors that javac gave leading or trailing synthetic parameters.
+   */
+  private static int signatureOffset(
+      final ClassIr owner, final ClassIr.MethodIr m, final ClassUnit.MethodSource source) {
+    final var signature = m.signature();
+    if (signature == null || signature.parameters().size() == m.descriptor().parameterCount()) {
+      return 0;
+    }
+    if (source.hiddenParameters() > 0) {
+      return source.hiddenParameters();
+    }
+    final boolean innerConstructor =
+        m.name().equals("<init>")
+            && owner.fields().stream().anyMatch(f -> f.name().startsWith("this$"));
+    return innerConstructor ? 1 : 0;
   }
 
   private static List<Stmt> trimmed(final List<Stmt> body) {

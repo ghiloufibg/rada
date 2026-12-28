@@ -10,6 +10,7 @@ import dev.rada.ir.Expr.Cast;
 import dev.rada.ir.Expr.Compare;
 import dev.rada.ir.Expr.Conditional;
 import dev.rada.ir.Expr.FieldGet;
+import dev.rada.ir.Expr.GenericCast;
 import dev.rada.ir.Expr.InstanceOf;
 import dev.rada.ir.Expr.Lambda;
 import dev.rada.ir.Expr.LambdaExpr;
@@ -18,6 +19,7 @@ import dev.rada.ir.Expr.MethodRef;
 import dev.rada.ir.Expr.New;
 import dev.rada.ir.Expr.NewArray;
 import dev.rada.ir.Expr.RecordMethod;
+import dev.rada.ir.Expr.SwitchExpr;
 import dev.rada.ir.Expr.Unary;
 import dev.rada.ir.Expr.UnaryOp;
 import dev.rada.ir.Expr.Uninit;
@@ -68,7 +70,7 @@ public final class Exprs {
       case New n -> n.args().stream().anyMatch(a -> mentions(a, v));
       case NewArray n -> n.dimensions().stream().anyMatch(a -> mentions(a, v));
       case ArrayLiteral n -> n.elements().stream().anyMatch(a -> mentions(a, v));
-      case InstanceOf i -> mentions(i.operand(), v);
+      case InstanceOf i -> mentions(i.operand(), v) || v.equals(i.binding());
       case Conditional c ->
           mentions(c.condition(), v) || mentions(c.whenTrue(), v) || mentions(c.whenFalse(), v);
       case Compare c -> mentions(c.left(), v) || mentions(c.right(), v);
@@ -76,6 +78,14 @@ public final class Exprs {
       case LambdaExpr l -> Stmts.mentions(l.body(), v);
       case MethodRef r -> r.receiver() != null && mentions(r.receiver(), v);
       case RecordMethod r -> false;
+      case GenericCast g -> mentions(g.operand(), v);
+      case SwitchExpr s ->
+          mentions(s.selector(), v)
+              || s.arms().stream()
+                  .anyMatch(
+                      a ->
+                          Stmts.mentions(a.body(), v)
+                              || (a.value() != null && mentions(a.value(), v)));
     };
   }
 
@@ -110,7 +120,7 @@ public final class Exprs {
           case New n -> new New(n.type(), n.constructor(), transformAll(n.args(), f));
           case NewArray n -> new NewArray(n.type(), transformAll(n.dimensions(), f));
           case ArrayLiteral n -> new ArrayLiteral(n.type(), transformAll(n.elements(), f));
-          case InstanceOf i -> new InstanceOf(transform(i.operand(), f), i.checked());
+          case InstanceOf i -> new InstanceOf(transform(i.operand(), f), i.checked(), i.binding());
           case Conditional c ->
               new Conditional(
                   transform(c.condition(), f),
@@ -134,6 +144,28 @@ public final class Exprs {
                   r.owner(),
                   r.name());
           case RecordMethod r -> r;
+          case GenericCast g -> new GenericCast(g.target(), g.erased(), transform(g.operand(), f));
+          case SwitchExpr s ->
+              new SwitchExpr(
+                  transform(s.selector(), f),
+                  s.arms().stream()
+                      .map(
+                          a ->
+                              new SwitchExpr.Arm(
+                                  a.labels(),
+                                  a.isDefault(),
+                                  Stmts.mapAllBlocks(
+                                      a.body(),
+                                      block ->
+                                          block.stream()
+                                              .map(
+                                                  st ->
+                                                      Stmts.mapExpressions(
+                                                          st, x -> transform(x, f)))
+                                              .toList()),
+                                  a.value() == null ? null : transform(a.value(), f)))
+                      .toList(),
+                  s.type());
         };
     return f.apply(rebuilt);
   }

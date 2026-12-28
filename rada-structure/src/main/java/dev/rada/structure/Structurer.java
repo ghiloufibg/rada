@@ -16,6 +16,7 @@ public final class Structurer {
   public static List<Stmt> structure(final MethodBody body) {
     final FlowGraph graph = new FlowGraph(body.cfg());
     graph.threadJumps();
+    graph.foldPatternBindings();
     graph.mergeConditions();
     try {
       return new Emitter(graph, TryGroups.build(body.cfg())).run();

@@ -1,9 +1,12 @@
 package dev.rada.ir;
 
+import dev.rada.ir.GenericType.ClassSignature;
+import dev.rada.ir.GenericType.MethodSignature;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 
+/** signature and the permitted subclasses are null or empty when the class has none. */
 public record ClassIr(
     ClassDesc type,
     int flags,
@@ -13,13 +16,16 @@ public record ClassIr(
     List<MethodIr> methods,
     List<InnerClassInfo> innerClasses,
     int majorVersion,
-    List<RecordComponent> recordComponents) {
+    List<RecordComponent> recordComponents,
+    ClassSignature signature,
+    List<ClassDesc> permittedSubclasses) {
   public ClassIr {
     interfaces = List.copyOf(interfaces);
     fields = List.copyOf(fields);
     methods = List.copyOf(methods);
     innerClasses = List.copyOf(innerClasses);
     recordComponents = List.copyOf(recordComponents);
+    permittedSubclasses = List.copyOf(permittedSubclasses);
   }
 
   public boolean isInterface() {
@@ -34,10 +40,15 @@ public record ClassIr(
     return superclass != null && superclass.descriptorString().equals("Ljava/lang/Record;");
   }
 
-  /** constant is the ConstantValue attribute value, or null. */
-  public record FieldIr(String name, ClassDesc type, int flags, Object constant) {}
+  public boolean isSealed() {
+    return !permittedSubclasses.isEmpty();
+  }
 
-  public record RecordComponent(String name, ClassDesc type) {}
+  /** constant is the ConstantValue attribute value, or null. */
+  public record FieldIr(
+      String name, ClassDesc type, int flags, Object constant, GenericType signature) {}
+
+  public record RecordComponent(String name, ClassDesc type, GenericType signature) {}
 
   /** body is null for abstract and native methods and for methods that failed to decompile. */
   public record MethodIr(
@@ -46,17 +57,18 @@ public record ClassIr(
       int flags,
       List<ClassDesc> exceptions,
       MethodBody body,
-      String failure) {
+      String failure,
+      MethodSignature signature) {
     public MethodIr {
       exceptions = List.copyOf(exceptions);
     }
 
     public MethodIr withBody(final MethodBody newBody) {
-      return new MethodIr(name, descriptor, flags, exceptions, newBody, failure);
+      return new MethodIr(name, descriptor, flags, exceptions, newBody, failure, signature);
     }
 
     public MethodIr withFailure(final String message) {
-      return new MethodIr(name, descriptor, flags, exceptions, null, message);
+      return new MethodIr(name, descriptor, flags, exceptions, null, message, signature);
     }
   }
 

@@ -1,0 +1,155 @@
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.function.Function;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+
+public class Fixture {
+    static <T extends Comparable<T>> T max(List<T> items) {
+        T best = (T) items.get(0);
+        for (T item : items) {
+            if (item.compareTo(best) > 0) {
+                best = item;
+            }
+        }
+        return best;
+    }
+
+    static <K, V> Map<K, List<V>> group(List<V> values, Function<V, K> key) {
+        Map<K, List<V>> result = new HashMap();
+        for (V v : values) {
+            K k = (K) key.apply(v);
+            List<V> bucket = (List) result.get(k);
+            if (bucket == null) {
+                bucket = new ArrayList();
+                result.put(k, bucket);
+            }
+            bucket.add(v);
+        }
+        return result;
+    }
+
+    static int sum(Collection<? extends Number> numbers) {
+        int total = 0;
+        for (Number n : numbers) {
+            total += n.intValue();
+        }
+        return total;
+    }
+
+    static <T> void fill(List<? super T> target, T item, int count) {
+        for (int i = 0; i < count; i++) {
+            target.add(item);
+        }
+    }
+
+    static String joinAll(List<String> parts) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            sb.append(p).append(';');
+        }
+        Iterator<String> it = parts.iterator();
+        while (it.hasNext()) {
+            sb.append(((String) it.next()).length());
+        }
+        return sb.toString();
+    }
+
+    static <T> T firstOrDefault(List<T> items, T fallback) {
+        return (T) (!items.isEmpty() ? items.get(0) : fallback);
+    }
+
+    public static String run() {
+        Fixture.Box<String> box = new Fixture.Box("hello");
+        Fixture.Box<Integer> length = box.map(s -> s.length());
+        Fixture.Stack<String> stack = new Fixture.Stack();
+        stack.push("a");
+        stack.push("b");
+        stack.push("c");
+        stack.push("d");
+        stack.push("e");
+        List<Object> sink = new ArrayList();
+        Fixture.fill(sink, "x", 3);
+        List<Integer> numbers = new ArrayList();
+        numbers.add(Integer.valueOf(4));
+        numbers.add(Integer.valueOf(9));
+        numbers.add(Integer.valueOf(2));
+        List<String> words = new ArrayList();
+        words.add("pear");
+        words.add("apple");
+        words.add("fig");
+        return (String) box.get() + length.get() + '|' + (String) stack.pop() + (String) stack.pop() + stack.isEmpty() + '|' + Fixture.max(numbers) + (String) Fixture.max(words) + '|' + Fixture.group(words, s -> s.length()).get(Integer.valueOf(4)) + '|' + Fixture.sum(numbers) + sink.size() + '|' + new Fixture.Pair("b", Integer.valueOf(1)).compareFirst(new Fixture.Pair("a", "z")) + '|' + Fixture.joinAll(words) + '|' + (String) Fixture.firstOrDefault(new ArrayList(), "none");
+    }
+
+    static class Box<T> {
+        private T value;
+
+        Box(T value) {
+            this.value = value;
+        }
+
+        T get() {
+            return this.value;
+        }
+
+        void set(T v) {
+            this.value = v;
+        }
+
+        <R> Fixture.Box<R> map(Function<T, R> f) {
+            return new Fixture.Box(f.apply(this.value));
+        }
+    }
+
+    static class Stack<E> {
+        private Object[] items;
+
+        private int size;
+
+        Stack() {
+            this.items = new Object[4];
+        }
+
+        void push(E e) {
+            if (this.size == this.items.length) {
+                Object[] bigger = new Object[this.size * 2];
+                for (int i = 0; i < this.size; i++) {
+                    bigger[i] = this.items[i];
+                }
+                this.items = bigger;
+            }
+            Object[] tmp1 = this.items;
+            int tmp2 = this.size;
+            this.size = tmp2 + 1;
+            tmp1[tmp2] = e;
+        }
+
+        E pop() {
+            Object[] tmp1 = this.items;
+            int tmp2 = this.size - 1;
+            this.size = tmp2;
+            return (E) tmp1[tmp2];
+        }
+
+        boolean isEmpty() {
+            return this.size == 0;
+        }
+    }
+
+    static class Pair<A extends Comparable<A>, B> {
+        final A first;
+
+        final B second;
+
+        Pair(A first, B second) {
+            this.first = first;
+            this.second = second;
+        }
+
+        int compareFirst(Fixture.Pair<A, ?> other) {
+            return this.first.compareTo(other.first);
+        }
+    }
+}

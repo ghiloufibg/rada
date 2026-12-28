@@ -61,6 +61,8 @@ public final class MethodLifter {
   private final List<Instruction> insns = new ArrayList<>();
   private final Map<Label, Integer> labelIndex = new HashMap<>();
   private final List<LocalVariable> localVariableTable = new ArrayList<>();
+  private final List<java.lang.classfile.instruction.LocalVariableType> localVariableTypes =
+      new ArrayList<>();
   private final List<ExceptionCatch> catches = new ArrayList<>();
   private LocalVariables locals;
   private final Map<String, Variable> stackVariables = new HashMap<>();
@@ -79,6 +81,8 @@ public final class MethodLifter {
         insns.add(i);
       } else if (element instanceof LabelTarget t) {
         labelIndex.put(t.label(), insns.size());
+      } else if (element instanceof java.lang.classfile.instruction.LocalVariableType t) {
+        localVariableTypes.add(t);
       } else if (element instanceof LocalVariable v) {
         localVariableTable.add(v);
       } else if (element instanceof ExceptionCatch c) {
@@ -107,7 +111,19 @@ public final class MethodLifter {
     final LocalWebs.Result webs =
         LocalWebs.compute(insns, labelIndex, blockOf, starts, catches, isStatic, descriptor);
     this.locals =
-        new LocalVariables(owner, isStatic, descriptor, localVariableTable, labelIndex, webs);
+        new LocalVariables(
+            owner, isStatic, descriptor, localVariableTable, localVariableTypes, labelIndex, webs);
+
+    for (int i = 0; i < insns.size(); i++) {
+      final Instruction insn = insns.get(i);
+      if (insn instanceof LoadInstruction l) {
+        locals.bind(l.slot(), i, false);
+      } else if (insn instanceof StoreInstruction s) {
+        locals.bind(s.slot(), i, true);
+      } else if (insn instanceof IncrementInstruction inc) {
+        locals.bind(inc.slot(), i, false);
+      }
+    }
 
     final List<Cfg.TryRange> ranges = new ArrayList<>();
     for (final ExceptionCatch c : catches) {
@@ -154,7 +170,8 @@ public final class MethodLifter {
         isStatic,
         locals.thisVariable(),
         locals.parameters(),
-        new Cfg(blocks, 0, ranges));
+        new Cfg(blocks, 0, ranges),
+        locals.genericTypes());
   }
 
   private TreeSet<Integer> collectLeaders() {
@@ -298,7 +315,7 @@ public final class MethodLifter {
         stack.add(
             t.opcode() == Opcode.CHECKCAST
                 ? new Cast(type, operand)
-                : new InstanceOf(operand, type));
+                : new InstanceOf(operand, type, null));
       } else if (insn instanceof ConvertInstruction c) {
         stack.add(new Cast(ofKind(c.toType()), pop()));
       } else if (insn instanceof BranchInstruction b) {

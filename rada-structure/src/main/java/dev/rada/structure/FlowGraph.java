@@ -71,6 +71,59 @@ final class FlowGraph {
   }
 
   /**
+   * {@code if (x instanceof T) { v = (T) x; ... }} is how javac compiles a pattern test: a plain
+   * instanceof, then the cast into the binding variable. Folding the cast into the test makes the
+   * binding part of the condition, so that conditions mentioning it can be merged like any other.
+   */
+  void foldPatternBindings() {
+    final Map<Integer, List<Integer>> preds = predecessors();
+    for (final int id : new ArrayList<>(nodes.keySet())) {
+      final Node node = nodes.get(id);
+      if (node == null || !(node.terminator() instanceof Cfg.Terminator.Branch b)) {
+        continue;
+      }
+      Expr.InstanceOf test = null;
+      boolean negated = false;
+      if (b.condition() instanceof Expr.Unary u
+          && u.op() == Expr.UnaryOp.NOT
+          && u.operand() instanceof Expr.InstanceOf io) {
+        test = io;
+        negated = true;
+      } else if (b.condition() instanceof Expr.InstanceOf io) {
+        test = io;
+      }
+      if (test == null || test.binding() != null || !(test.operand() instanceof Expr.Var)) {
+        continue;
+      }
+      final int bindingBlock = negated ? b.whenFalse() : b.whenTrue();
+      final Node target = nodes.get(bindingBlock);
+      if (target == null
+          || preds.get(bindingBlock).size() != 1
+          || target.statements().isEmpty()
+          || !(target.statements().get(0) instanceof Stmt.Assign a)
+          || !(a.target() instanceof Expr.Var v)
+          || !v.variable().type().equals(test.checked())
+          || !(a.value() instanceof Expr.Cast c)
+          || !c.type().equals(test.checked())
+          || !c.operand().equals(test.operand())) {
+        continue;
+      }
+      final Expr bound = new Expr.InstanceOf(test.operand(), test.checked(), v.variable());
+      final Expr condition =
+          negated ? new Expr.Unary(Expr.UnaryOp.NOT, bound, Types.BOOLEAN) : bound;
+      nodes.put(
+          id,
+          new Node(
+              node.statements(),
+              new Cfg.Terminator.Branch(condition, b.whenTrue(), b.whenFalse())));
+      nodes.put(
+          bindingBlock,
+          new Node(
+              target.statements().subList(1, target.statements().size()), target.terminator()));
+    }
+  }
+
+  /**
    * Bypasses blocks that only jump somewhere else, which javac leaves behind for break/continue.
    */
   void threadJumps() {

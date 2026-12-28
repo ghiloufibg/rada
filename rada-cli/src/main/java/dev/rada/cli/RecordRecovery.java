@@ -128,7 +128,8 @@ final class RecordRecovery {
         renamed,
         source.failure(),
         source.method().descriptor().parameterCount(),
-        true);
+        true,
+        source.genericTypes());
   }
 
   /**
@@ -164,7 +165,13 @@ final class RecordRecovery {
                                                 : x)))
                     .toList());
     return new ClassUnit.MethodSource(
-        source.method(), names, renamed, source.failure(), source.hiddenParameters(), false);
+        source.method(),
+        names,
+        renamed,
+        source.failure(),
+        source.hiddenParameters(),
+        false,
+        source.genericTypes());
   }
 
   private static boolean isSuperCall(final Stmt s) {

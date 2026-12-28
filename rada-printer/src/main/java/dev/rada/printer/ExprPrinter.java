@@ -31,6 +31,19 @@ final class ExprPrinter {
   private static final int PRIMARY = 15;
 
   private final TypeNamer names;
+  private java.util.Map<dev.rada.ir.Variable, dev.rada.ir.GenericType> generics =
+      java.util.Map.of();
+
+  /** Sets the declared generic types of the locals of the method being printed. */
+  void useGenerics(final java.util.Map<dev.rada.ir.Variable, dev.rada.ir.GenericType> types) {
+    this.generics = types;
+  }
+
+  /** The type of a variable as declared, with type arguments when they are known. */
+  String typeOf(final dev.rada.ir.Variable variable) {
+    final dev.rada.ir.GenericType generic = generics.get(variable);
+    return generic != null ? names.name(generic) : names.name(variable.type());
+  }
 
   ExprPrinter(final TypeNamer names) {
     this.names = names;
@@ -50,9 +63,11 @@ final class ExprPrinter {
       case Binary b -> b.op().precedence;
       case Conditional c -> TERNARY;
       case Expr.LambdaExpr l -> 1;
+      case Expr.SwitchExpr s -> 1;
       case InstanceOf i -> RELATIONAL;
       case Unary u -> UNARY;
       case Cast c -> UNARY;
+      case Expr.GenericCast g -> UNARY;
       case Literal l -> isNegativeNumber(l) ? UNARY : PRIMARY;
       default -> PRIMARY;
     };
@@ -71,6 +86,8 @@ final class ExprPrinter {
               + "::"
               + (r.name().equals("<init>") ? "new" : r.name());
       case Expr.RecordMethod r -> throw new RadaPrintException("Record method leaked into output");
+      case Expr.GenericCast g -> "(" + names.name(g.target()) + ") " + print(g.operand(), UNARY);
+      case Expr.SwitchExpr s -> switchExpression(s);
       case Binary b -> {
         final int p = b.op().precedence;
         yield print(b.left(), p) + " " + b.op().symbol + " " + print(b.right(), p + 1);
@@ -94,7 +111,10 @@ final class ExprPrinter {
       case NewArray n -> newArray(n);
       case ArrayLiteral a -> "new " + names.name(a.type()) + " {" + args(a.elements()) + "}";
       case InstanceOf i ->
-          print(i.operand(), RELATIONAL + 1) + " instanceof " + names.name(i.checked());
+          print(i.operand(), RELATIONAL + 1)
+              + " instanceof "
+              + names.name(i.checked())
+              + (i.binding() == null ? "" : " " + i.binding().name());
       case Conditional c ->
           print(c.condition(), TERNARY + 1)
               + " ? "
@@ -102,6 +122,46 @@ final class ExprPrinter {
               + " : "
               + print(c.whenFalse(), TERNARY);
     };
+  }
+
+  private String switchExpression(final Expr.SwitchExpr s) {
+    final String indent = "    ";
+    final StringBuilder sb =
+        new StringBuilder("switch (").append(print(s.selector())).append(") {\n");
+    for (final Expr.SwitchExpr.Arm arm : s.arms()) {
+      sb.append(indent);
+      if (arm.isDefault()) {
+        sb.append("default");
+      } else {
+        sb.append("case ")
+            .append(arm.labels().stream().map(this::caseLabel).collect(Collectors.joining(", ")));
+      }
+      sb.append(" -> ");
+      if (arm.body().isEmpty() && arm.value() != null) {
+        sb.append(print(arm.value())).append(";\n");
+      } else if (arm.value() == null
+          && arm.body().size() == 1
+          && arm.body().get(0) instanceof Stmt.Throw t) {
+        sb.append("throw ").append(print(t.value())).append(";\n");
+      } else {
+        final StringBuilder block = new StringBuilder();
+        new StmtPrinter(this, names, block).block(arm.body(), 2);
+        sb.append("{\n").append(block);
+        if (arm.value() != null) {
+          sb.append(indent.repeat(2)).append("yield ").append(print(arm.value())).append(";\n");
+        }
+        sb.append(indent).append("}\n");
+      }
+    }
+    return sb.append("}").toString();
+  }
+
+  /** Enum constants are written by simple name in case labels. */
+  String caseLabel(final Expr label) {
+    if (label instanceof FieldGet f && f.target() == null && f.type().equals(f.owner())) {
+      return f.name();
+    }
+    return print(label);
   }
 
   private String lambda(final Expr.LambdaExpr l) {

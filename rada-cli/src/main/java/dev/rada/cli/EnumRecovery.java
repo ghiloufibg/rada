@@ -116,7 +116,13 @@ final class EnumRecovery {
               .toList();
     }
     return new ClassUnit.MethodSource(
-        source.method(), source.parameterNames(), body, source.failure(), HIDDEN_PARAMETERS, false);
+        source.method(),
+        source.parameterNames(),
+        body,
+        source.failure(),
+        HIDDEN_PARAMETERS,
+        false,
+        source.genericTypes());
   }
 
   private static boolean isEnumSuperCall(final Stmt s) {

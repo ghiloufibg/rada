@@ -29,7 +29,7 @@ import java.util.function.UnaryOperator;
 final class LambdaInlining {
   private final ClassIr owner;
   private final Map<String, ClassUnit.MethodSource> byKey = new HashMap<>();
-  private final Map<String, LambdaExpr> templates = new HashMap<>();
+  private Map<Variable, dev.rada.ir.GenericType> collected = new HashMap<>();
 
   private LambdaInlining(final ClassIr owner, final List<ClassUnit.MethodSource> sources) {
     this.owner = owner;
@@ -47,9 +47,9 @@ final class LambdaInlining {
         result.add(s);
         continue;
       }
-      result.add(
-          new ClassUnit.MethodSource(
-              s.method(), s.parameterNames(), inlining.resolve(s.body(), names(s)), s.failure()));
+      inlining.collected = new HashMap<>(s.genericTypes());
+      final List<Stmt> resolved = inlining.resolve(s.body(), names(s));
+      result.add(s.withBody(resolved).withGenericTypes(inlining.collected));
     }
     return result;
   }
@@ -149,6 +149,10 @@ final class LambdaInlining {
     }
 
     final List<Stmt> resolved = resolve(impl.body(), taken);
+    impl.genericTypes()
+        .forEach(
+            (variable, generic) ->
+                collected.put(renames.getOrDefault(variable, variable), generic));
     final UnaryOperator<Expr> substitute =
         e -> {
           if (e instanceof Var v) {
@@ -168,8 +172,31 @@ final class LambdaInlining {
         && r.value() == null) {
       body = body.subList(0, body.size() - 1);
     }
-    final List<Variable> renamedParameters =
+    List<Variable> renamedParameters =
         lambdaParameters.stream().map(p -> renames.getOrDefault(p, p)).toList();
+    if (collected.isEmpty()) {
+      // No generic information: the functional interface is raw, so its parameters are erased
+      // types. Bind each to the type the body expects with an explicit cast.
+      final List<Variable> erased = new ArrayList<>();
+      final List<Stmt> prefix = new ArrayList<>();
+      for (int i = 0; i < renamedParameters.size(); i++) {
+        final Variable declared = renamedParameters.get(i);
+        final var samType = lambda.samDescriptor().parameterType(i);
+        if (declared.type().isPrimitive() || declared.type().equals(samType)) {
+          erased.add(declared);
+        } else {
+          final Variable raw = new Variable(fresh("o" + i, taken), samType, false);
+          taken.add(raw.name());
+          erased.add(raw);
+          prefix.add(new Stmt.Declare(declared, new Expr.Cast(declared.type(), new Var(raw))));
+        }
+      }
+      renamedParameters = erased;
+      if (!prefix.isEmpty()) {
+        prefix.addAll(body);
+        body = prefix;
+      }
+    }
     return new LambdaExpr(lambda.type(), renamedParameters, body);
   }
 

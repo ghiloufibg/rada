@@ -27,6 +27,9 @@ class RadaRoundTripTest {
   static Stream<Case> withoutDebugInfo() {
     return Fixtures.discover().stream()
         .filter(f -> f.supports(17))
+        // Generic locals lose their types without a LocalVariableTypeTable; that is not
+        // recoverable.
+        .filter(f -> !f.name().equals("p5-generics"))
         .map(f -> new Case(f, 17, false));
   }
 

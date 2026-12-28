@@ -5,13 +5,16 @@ import dev.rada.core.RadaException;
 import dev.rada.ir.ClassIr;
 import dev.rada.ir.ClassLifter;
 import dev.rada.ir.Flags;
+import dev.rada.ir.GenericType;
 import dev.rada.ir.Stmt;
 import dev.rada.ir.Types;
+import dev.rada.ir.Variable;
 import dev.rada.printer.ClassUnit;
 import dev.rada.printer.JavaPrinter;
 import dev.rada.reader.ClassBytes;
 import dev.rada.reader.ClassFiles;
 import dev.rada.structure.Structurer;
+import dev.rada.sugar.EnumSwitchRecovery;
 import dev.rada.sugar.SugarPipeline;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -34,7 +37,8 @@ public final class Decompiler {
   }
 
   /** Where each nested class lives and what it is called inside its outer class. */
-  private record Nesting(Map<String, String> parents, Map<String, String> names) {}
+  private record Nesting(
+      Map<String, String> parents, Map<String, String> names, Set<String> sealedTypes) {}
 
   /** Returns relative source path to source text, for every top-level class in the input. */
   public Map<String, String> decompile(final List<ClassBytes> classes) {
@@ -89,7 +93,13 @@ public final class Decompiler {
         }
       }
     }
-    return new Nesting(parents, names);
+    final Set<String> sealed = new HashSet<>();
+    for (final ClassIr ir : classes.values()) {
+      if (ir.isSealed() && !ir.isEnum()) {
+        sealed.add(Types.internalName(ir.type()));
+      }
+    }
+    return new Nesting(parents, names, sealed);
   }
 
   private ClassUnit unit(
@@ -103,7 +113,7 @@ public final class Decompiler {
 
     List<ClassUnit.MethodSource> methods = new ArrayList<>();
     for (final ClassIr.MethodIr m : ir.methods()) {
-      methods.add(ConstructorFixes.apply(methodSource(ir, m)));
+      methods.add(ConstructorFixes.apply(methodSource(ir, m, enumConstants(all))));
     }
     methods = LambdaInlining.apply(ir, methods);
 
@@ -140,10 +150,46 @@ public final class Decompiler {
             && !ir.isEnum()
             && !ir.isRecord()
             && !Flags.has(flags, Flags.STATIC);
-    return new ClassUnit(ir, simple, flags, methods, children, constants, forceStatic);
+    return new ClassUnit(
+        ir,
+        simple,
+        flags,
+        methods,
+        children,
+        constants,
+        forceStatic,
+        isNonSealed(ir, flags, nesting));
   }
 
-  private ClassUnit.MethodSource methodSource(final ClassIr owner, final ClassIr.MethodIr m) {
+  /** Locals come from the LocalVariableTypeTable, parameters from the method's Signature. */
+  private static Map<Variable, GenericType> genericTypes(
+      final ClassIr owner, final ClassIr.MethodIr m) {
+    final Map<Variable, GenericType> generics = new HashMap<>(m.body().genericTypes());
+    final var signature = m.signature();
+    if (signature == null) {
+      return generics;
+    }
+    final var parameters = m.body().parameters();
+    int offset = 0;
+    if (signature.parameters().size() != parameters.size() && m.name().equals("<init>")) {
+      offset =
+          owner.isEnum()
+              ? 2
+              : owner.fields().stream().anyMatch(f -> f.name().startsWith("this$")) ? 1 : 0;
+    }
+    for (int i = 0; i < parameters.size(); i++) {
+      final int index = i - offset;
+      if (index >= 0 && index < signature.parameters().size()) {
+        generics.putIfAbsent(parameters.get(i), signature.parameters().get(index));
+      }
+    }
+    return generics;
+  }
+
+  private ClassUnit.MethodSource methodSource(
+      final ClassIr owner,
+      final ClassIr.MethodIr m,
+      final java.util.function.Function<java.lang.constant.ClassDesc, List<String>> enums) {
     if (m.failure() != null) {
       return new ClassUnit.MethodSource(m, List.of(), null, m.failure());
     }
@@ -152,8 +198,15 @@ public final class Decompiler {
     }
     final List<String> parameterNames = m.body().parameters().stream().map(p -> p.name()).toList();
     try {
-      final List<Stmt> statements = SugarPipeline.apply(Structurer.structure(m.body()), m.body());
-      return new ClassUnit.MethodSource(m, parameterNames, statements, null);
+      final var generics = genericTypes(owner, m);
+      final List<Stmt> statements =
+          GenericCasts.apply(
+              owner,
+              m,
+              generics,
+              EnumSwitchRecovery.apply(
+                  SugarPipeline.apply(Structurer.structure(m.body()), m.body()), enums));
+      return new ClassUnit.MethodSource(m, parameterNames, statements, null, 0, false, generics);
     } catch (final RuntimeException e) {
       if (options.failFast()) {
         throw e;
@@ -162,5 +215,32 @@ public final class Decompiler {
       return new ClassUnit.MethodSource(
           m, parameterNames, null, e.getClass().getSimpleName() + ": " + e.getMessage());
     }
+  }
+
+  /** A permitted subclass must say what it does about sealing: final, sealed or non-sealed. */
+  private static boolean isNonSealed(final ClassIr ir, final int flags, final Nesting nesting) {
+    if (ir.isSealed() || ir.isEnum() || ir.isRecord() || Flags.has(flags, Flags.FINAL)) {
+      return false;
+    }
+    final boolean extendsSealed =
+        (ir.superclass() != null
+                && nesting.sealedTypes().contains(Types.internalName(ir.superclass())))
+            || ir.interfaces().stream()
+                .anyMatch(i -> nesting.sealedTypes().contains(Types.internalName(i)));
+    return extendsSealed;
+  }
+
+  /** The constant names of each enum in the input, in declaration order, which is ordinal order. */
+  private static java.util.function.Function<java.lang.constant.ClassDesc, List<String>>
+      enumConstants(final Map<String, ClassIr> all) {
+    return type -> {
+      final ClassIr enumeration = all.get(Types.internalName(type));
+      return enumeration == null || !enumeration.isEnum()
+          ? null
+          : enumeration.fields().stream()
+              .filter(f -> Flags.has(f.flags(), Flags.ENUM))
+              .map(f -> f.name())
+              .toList();
+    };
   }
 }

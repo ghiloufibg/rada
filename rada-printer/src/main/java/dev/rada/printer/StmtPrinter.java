@@ -82,7 +82,7 @@ final class StmtPrinter {
         line(
             depth,
             "for ("
-                + names.name(f.variable().type())
+                + expr.typeOf(f.variable())
                 + " "
                 + f.variable().name()
                 + " : "
@@ -197,7 +197,7 @@ final class StmtPrinter {
       final boolean sameType =
           init.stream().allMatch(s -> ((Stmt.Declare) s).variable().type().equals(first.type()));
       if (sameType) {
-        return names.name(first.type())
+        return expr.typeOf(first)
             + " "
             + init.stream()
                 .map(
@@ -224,7 +224,7 @@ final class StmtPrinter {
 
   private String declaration(final Stmt.Declare d) {
     final Variable v = d.variable();
-    final String head = names.name(v.type()) + " " + v.name();
+    final String head = expr.typeOf(v) + " " + v.name();
     return d.init() == null ? head : head + " = " + expr.print(d.init());
   }
 

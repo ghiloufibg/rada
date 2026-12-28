@@ -34,7 +34,11 @@ public final class ClassLifter {
       }
       fields.add(
           new ClassIr.FieldIr(
-              f.fieldName().stringValue(), f.fieldTypeSymbol(), f.flags().flagsMask(), constant));
+              f.fieldName().stringValue(),
+              f.fieldTypeSymbol(),
+              f.flags().flagsMask(),
+              constant,
+              fieldSignature(f)));
     }
     final List<ClassIr.MethodIr> methods = new ArrayList<>();
     for (final MethodModel m : model.methods()) {
@@ -63,7 +67,9 @@ public final class ClassLifter {
         methods,
         inner,
         model.majorVersion(),
-        recordComponents(model));
+        recordComponents(model),
+        classSignature(model),
+        permitted(model));
   }
 
   private static ClassIr.MethodIr liftMethod(
@@ -79,7 +85,8 @@ public final class ClassLifter {
             m.flags().flagsMask(),
             exceptions,
             null,
-            null);
+            null,
+            methodSignature(m));
     if (m.code().isEmpty()) {
       return shell;
     }
@@ -109,9 +116,60 @@ public final class ClassLifter {
                 components.add(
                     new ClassIr.RecordComponent(
                         c.name().stringValue(),
-                        ClassDesc.ofDescriptor(c.descriptor().stringValue())));
+                        ClassDesc.ofDescriptor(c.descriptor().stringValue()),
+                        c.findAttribute(Attributes.signature())
+                            .map(s -> parseField(s.signature().stringValue()))
+                            .orElse(null)));
               }
             });
     return components;
+  }
+
+  private static GenericType parseField(final String signature) {
+    try {
+      return Signatures.parseField(signature);
+    } catch (final RuntimeException e) {
+      return null;
+    }
+  }
+
+  private static GenericType fieldSignature(final FieldModel f) {
+    return f.findAttribute(Attributes.signature())
+        .map(s -> parseField(s.signature().stringValue()))
+        .orElse(null);
+  }
+
+  private static GenericType.MethodSignature methodSignature(final MethodModel m) {
+    return m.findAttribute(Attributes.signature())
+        .map(
+            s -> {
+              try {
+                return Signatures.parseMethod(s.signature().stringValue());
+              } catch (final RuntimeException e) {
+                return null;
+              }
+            })
+        .orElse(null);
+  }
+
+  private static GenericType.ClassSignature classSignature(final ClassModel model) {
+    return model
+        .findAttribute(Attributes.signature())
+        .map(
+            s -> {
+              try {
+                return Signatures.parseClass(s.signature().stringValue());
+              } catch (final RuntimeException e) {
+                return null;
+              }
+            })
+        .orElse(null);
+  }
+
+  private static List<ClassDesc> permitted(final ClassModel model) {
+    return model
+        .findAttribute(Attributes.permittedSubclasses())
+        .map(a -> a.permittedSubclasses().stream().map(c -> c.asSymbol()).toList())
+        .orElse(List.of());
   }
 }

@@ -144,7 +144,8 @@ public sealed interface Expr {
     }
   }
 
-  record InstanceOf(Expr operand, ClassDesc checked) implements Expr {
+  /** binding is the pattern variable of {@code x instanceof T v}, or null for a plain test. */
+  record InstanceOf(Expr operand, ClassDesc checked, Variable binding) implements Expr {
     @Override
     public ClassDesc type() {
       return Types.BOOLEAN;
@@ -188,6 +189,31 @@ public sealed interface Expr {
 
   /** receiver is null for static and unbound references and for constructors. */
   record MethodRef(ClassDesc type, Expr receiver, ClassDesc owner, String name) implements Expr {}
+
+  /**
+   * A switch used as a value. Each arm computes its result with a final yield of value; an arm that
+   * only throws has a null value.
+   */
+  record SwitchExpr(Expr selector, List<Arm> arms, ClassDesc type) implements Expr {
+    public SwitchExpr {
+      arms = List.copyOf(arms);
+    }
+
+    public record Arm(List<Expr> labels, boolean isDefault, List<Stmt> body, Expr value) {
+      public Arm {
+        labels = List.copyOf(labels);
+        body = List.copyOf(body);
+      }
+    }
+  }
+
+  /** A cast to a type variable or parameterised type, which the bytecode erases. */
+  record GenericCast(GenericType target, ClassDesc erased, Expr operand) implements Expr {
+    @Override
+    public ClassDesc type() {
+      return erased;
+    }
+  }
 
   /** The compiler-generated record method ({@code toString}, {@code hashCode}, {@code equals}). */
   record RecordMethod(String name, ClassDesc type) implements Expr {}
