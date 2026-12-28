@@ -1,0 +1,89 @@
+import java.util.function.IntSupplier;
+
+public class Fixture {
+    static String describe(Fixture.Color c) {
+        return c.name() + c.ordinal();
+    }
+
+    public static String run() {
+        StringBuilder sb = new StringBuilder();
+        for (Fixture.Color c : Fixture.Color.values()) {
+            sb.append(Fixture.describe(c)).append(',');
+        }
+        sb.append(Fixture.Color.valueOf("GREEN").compareTo(Fixture.Color.BLUE)).append('|');
+        sb.append((long) Fixture.Planet.EARTH.gravity()).append('|');
+        sb.append(Fixture.Operation.PLUS.apply(3, 4)).append(Fixture.Operation.TIMES.apply(3, 4)).append(Fixture.Operation.TIMES.symbol).append('|');
+        sb.append(Fixture.Level.of(1).getAsInt()).append(Fixture.Level.of(5).getAsInt()).append(Fixture.Level.of(9).getAsInt()).append('|');
+        sb.append(Fixture.Level.valueOf("HIGH").weight);
+        return sb.toString();
+    }
+
+    enum Color {
+        RED,
+        GREEN,
+        BLUE;
+    }
+
+    enum Planet {
+        MERCURY(3.3E23, 2440000.0),
+        EARTH(5.97E24, 6370000.0);
+
+        private final double mass;
+
+        private final double radius;
+
+        Planet(double mass, double radius) {
+            this.mass = mass;
+            this.radius = radius;
+        }
+
+        double gravity() {
+            return this.mass / (this.radius * this.radius);
+        }
+    }
+
+    enum Operation {
+        PLUS("+") {
+            int apply(int a, int b) {
+                return a + b;
+            }
+        },
+        TIMES("*") {
+            int apply(int a, int b) {
+                return a * b;
+            }
+        };
+
+        final String symbol;
+
+        Operation(String symbol) {
+            this.symbol = symbol;
+        }
+
+        abstract int apply(int arg0, int arg1);
+    }
+
+    enum Level implements IntSupplier {
+        LOW(1),
+        MEDIUM,
+        HIGH(10);
+
+        final int weight;
+
+        Level() {
+            this(5);
+        }
+
+        Level(int weight) {
+            this.weight = weight;
+        }
+
+        public int getAsInt() {
+            return this.weight;
+        }
+
+        static Fixture.Level of(int x) {
+            return x <= 7 ? x <= 3 ? Fixture.Level.LOW : Fixture.Level.MEDIUM : Fixture.Level.HIGH;
+        }
+    }
+}

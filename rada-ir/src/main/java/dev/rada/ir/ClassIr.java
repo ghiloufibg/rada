@@ -12,20 +12,32 @@ public record ClassIr(
     List<FieldIr> fields,
     List<MethodIr> methods,
     List<InnerClassInfo> innerClasses,
-    int majorVersion) {
+    int majorVersion,
+    List<RecordComponent> recordComponents) {
   public ClassIr {
     interfaces = List.copyOf(interfaces);
     fields = List.copyOf(fields);
     methods = List.copyOf(methods);
     innerClasses = List.copyOf(innerClasses);
+    recordComponents = List.copyOf(recordComponents);
   }
 
   public boolean isInterface() {
     return Flags.has(flags, Flags.INTERFACE);
   }
 
+  public boolean isEnum() {
+    return Flags.has(flags, Flags.ENUM);
+  }
+
+  public boolean isRecord() {
+    return superclass != null && superclass.descriptorString().equals("Ljava/lang/Record;");
+  }
+
   /** constant is the ConstantValue attribute value, or null. */
   public record FieldIr(String name, ClassDesc type, int flags, Object constant) {}
+
+  public record RecordComponent(String name, ClassDesc type) {}
 
   /** body is null for abstract and native methods and for methods that failed to decompile. */
   public record MethodIr(

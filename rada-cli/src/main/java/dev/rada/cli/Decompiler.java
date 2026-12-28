@@ -4,6 +4,7 @@ import dev.rada.core.DecompilerOptions;
 import dev.rada.core.RadaException;
 import dev.rada.ir.ClassIr;
 import dev.rada.ir.ClassLifter;
+import dev.rada.ir.Flags;
 import dev.rada.ir.Stmt;
 import dev.rada.ir.Types;
 import dev.rada.printer.ClassUnit;
@@ -14,9 +15,11 @@ import dev.rada.structure.Structurer;
 import dev.rada.sugar.SugarPipeline;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,10 +33,12 @@ public final class Decompiler {
     this.options = options;
   }
 
+  /** Where each nested class lives and what it is called inside its outer class. */
+  private record Nesting(Map<String, String> parents, Map<String, String> names) {}
+
   /** Returns relative source path to source text, for every top-level class in the input. */
   public Map<String, String> decompile(final List<ClassBytes> classes) {
     final Map<String, ClassIr> byInternalName = new LinkedHashMap<>();
-    final Map<String, String> failures = new LinkedHashMap<>();
     for (final ClassBytes bytes : classes) {
       try {
         final ClassIr ir = ClassLifter.lift(ClassFiles.parse(bytes), options.failFast());
@@ -43,57 +48,99 @@ public final class Decompiler {
           throw e;
         }
         LOG.warn("Skipping {}: {}", bytes.origin(), e.getMessage());
-        failures.put(bytes.origin(), e.getMessage());
       }
     }
 
-    final Map<String, String> nestedParents = new HashMap<>();
-    final Map<String, String> nestedNames = new HashMap<>();
-    for (final ClassIr ir : byInternalName.values()) {
-      for (final ClassIr.InnerClassInfo info : ir.innerClasses()) {
-        if (info.outer() != null && info.simpleName() != null) {
-          nestedParents.put(Types.internalName(info.inner()), Types.internalName(info.outer()));
-          nestedNames.put(Types.internalName(info.inner()), info.simpleName());
-        }
-      }
-    }
-
+    final Nesting nesting = nesting(byInternalName);
     final Map<String, String> output = new LinkedHashMap<>();
     for (final Map.Entry<String, ClassIr> e : byInternalName.entrySet()) {
-      if (nestedParents.containsKey(e.getKey())) {
+      if (nesting.parents().containsKey(e.getKey())) {
         continue;
       }
-      final ClassUnit unit =
-          unit(e.getKey(), e.getValue().flags(), byInternalName, nestedParents, nestedNames);
+      final ClassUnit unit = unit(e.getKey(), e.getValue().flags(), false, byInternalName, nesting);
       final String source =
-          JavaPrinter.print(unit, nestedParents, nestedNames, options.includeHeader());
+          JavaPrinter.print(unit, nesting.parents(), nesting.names(), options.includeHeader());
       output.put(e.getKey() + ".java", source);
     }
     return output;
   }
 
+  /**
+   * Member classes are named by their InnerClasses entry. Local and anonymous classes have no name
+   * in the source, so they become members of the class they are compiled inside, named after their
+   * binary name ({@code $1}, {@code $1Local}), which is a valid identifier.
+   */
+  private static Nesting nesting(final Map<String, ClassIr> classes) {
+    final Map<String, String> parents = new HashMap<>();
+    final Map<String, String> names = new HashMap<>();
+    for (final ClassIr ir : classes.values()) {
+      for (final ClassIr.InnerClassInfo info : ir.innerClasses()) {
+        final String inner = Types.internalName(info.inner());
+        if (info.outer() != null && info.simpleName() != null) {
+          parents.put(inner, Types.internalName(info.outer()));
+          names.put(inner, info.simpleName());
+        } else if (classes.containsKey(inner)) {
+          final int dollar = inner.lastIndexOf('$');
+          final String enclosing = dollar > 0 ? inner.substring(0, dollar) : null;
+          if (enclosing != null && classes.containsKey(enclosing)) {
+            parents.put(inner, enclosing);
+            names.put(inner, "$" + inner.substring(dollar + 1));
+          }
+        }
+      }
+    }
+    return new Nesting(parents, names);
+  }
+
   private ClassUnit unit(
       final String internalName,
       final int flags,
+      final boolean constantBody,
       final Map<String, ClassIr> all,
-      final Map<String, String> nestedParents,
-      final Map<String, String> nestedNames) {
+      final Nesting nesting) {
     final ClassIr ir = all.get(internalName);
-    final List<ClassUnit> nested = new ArrayList<>();
+    final boolean nested = nesting.parents().containsKey(internalName);
+
+    List<ClassUnit.MethodSource> methods = new ArrayList<>();
+    for (final ClassIr.MethodIr m : ir.methods()) {
+      methods.add(ConstructorFixes.apply(methodSource(ir, m)));
+    }
+    methods = LambdaInlining.apply(ir, methods);
+
+    List<ClassUnit.EnumConstant> constants = null;
+    final Set<String> consumed = new HashSet<>();
+    if (ir.isEnum() && !constantBody) {
+      final EnumRecovery.Result recovered =
+          EnumRecovery.recover(
+              ir, methods, body -> unit(body, all.get(body).flags(), true, all, nesting));
+      constants = recovered.constants();
+      methods = recovered.methods();
+      consumed.addAll(recovered.bodyClasses());
+    } else if (ir.isRecord()) {
+      methods = RecordRecovery.recover(ir, methods);
+    }
+
+    final List<ClassUnit> children = new ArrayList<>();
     for (final ClassIr.InnerClassInfo info : ir.innerClasses()) {
       final String child = Types.internalName(info.inner());
-      if (internalName.equals(nestedParents.get(child)) && all.containsKey(child)) {
-        nested.add(unit(child, info.flags(), all, nestedParents, nestedNames));
+      if (internalName.equals(nesting.parents().get(child))
+          && all.containsKey(child)
+          && !consumed.contains(child)) {
+        final int childFlags = info.outer() != null ? info.flags() : all.get(child).flags();
+        children.add(unit(child, childFlags, false, all, nesting));
       }
     }
-    final List<ClassUnit.MethodSource> methods = new ArrayList<>();
-    for (final ClassIr.MethodIr m : ir.methods()) {
-      methods.add(methodSource(ir, m));
-    }
     final String simple =
-        nestedNames.getOrDefault(
-            internalName, internalName.substring(internalName.lastIndexOf('/') + 1));
-    return new ClassUnit(ir, simple, flags, LambdaInlining.apply(ir, methods), nested);
+        nesting
+            .names()
+            .getOrDefault(internalName, internalName.substring(internalName.lastIndexOf('/') + 1));
+    final boolean forceStatic =
+        nested
+            && !ir.isInterface()
+            && !ir.isEnum()
+            && !ir.isRecord()
+            && !Flags.has(flags, Flags.STATIC);
+    return new ClassUnit(ir, simple, flags, methods, children, constants, forceStatic);
   }
 
   private ClassUnit.MethodSource methodSource(final ClassIr owner, final ClassIr.MethodIr m) {

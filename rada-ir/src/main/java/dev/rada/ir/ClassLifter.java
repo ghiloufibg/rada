@@ -62,7 +62,8 @@ public final class ClassLifter {
         fields,
         methods,
         inner,
-        model.majorVersion());
+        model.majorVersion(),
+        recordComponents(model));
   }
 
   private static ClassIr.MethodIr liftMethod(
@@ -96,5 +97,21 @@ public final class ClassLifter {
       LOG.warn("Failed to lift {}.{}: {}", owner.displayName(), shell.name(), e.toString());
       return shell.withFailure(e.getClass().getSimpleName() + ": " + e.getMessage());
     }
+  }
+
+  private static List<ClassIr.RecordComponent> recordComponents(final ClassModel model) {
+    final List<ClassIr.RecordComponent> components = new ArrayList<>();
+    model
+        .findAttribute(Attributes.record())
+        .ifPresent(
+            a -> {
+              for (final var c : ((java.lang.classfile.attribute.RecordAttribute) a).components()) {
+                components.add(
+                    new ClassIr.RecordComponent(
+                        c.name().stringValue(),
+                        ClassDesc.ofDescriptor(c.descriptor().stringValue())));
+              }
+            });
+    return components;
   }
 }

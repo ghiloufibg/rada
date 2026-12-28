@@ -1,0 +1,58 @@
+public class Fixture {
+    public static String run() {
+        Fixture.Point p = new Fixture.Point(3, 4);
+        Fixture.Range r = new Fixture.Range(9, 2);
+        Fixture.Pair pair = new Fixture.Pair("a", Integer.valueOf(1));
+        return "" + p + p.sum() + Fixture.Point.origin() + p.equals(new Fixture.Point(3, 4)) + '|' + r + r.length() + '|' + pair.tag() + pair.first() + '|' + new Fixture.Wide(1L, 2.5, true, 'z') + '|' + new Fixture.Explicit(5) + new Fixture.Explicit(5).v() + '|' + new Fixture.Empty() + (p.hashCode() == new Fixture.Point(3, 4).hashCode());
+    }
+
+    record Point(int x, int y) {
+        int sum() {
+            return this.x + this.y;
+        }
+
+        static Fixture.Point origin() {
+            return new Fixture.Point(0, 0);
+        }
+    }
+
+    record Range(int lo, int hi) {
+        Range {
+            if (lo > hi) {
+                int t = lo;
+                lo = hi;
+                hi = t;
+            }
+        }
+
+        int length() {
+            return this.hi - this.lo;
+        }
+    }
+
+    record Pair(Object first, Object second) implements Fixture.Tagged {
+        public String tag() {
+            return "pair";
+        }
+    }
+
+    record Wide(long a, double b, boolean c, char d) {
+    }
+
+    record Explicit(int v) {
+        Explicit(int v) {
+            this.v = v * 2;
+        }
+
+        public int v() {
+            return this.v + 1;
+        }
+    }
+
+    record Empty() {
+    }
+
+    interface Tagged {
+        String tag();
+    }
+}

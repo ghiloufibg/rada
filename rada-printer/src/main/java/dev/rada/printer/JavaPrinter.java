@@ -59,11 +59,24 @@ public final class JavaPrinter {
     final ClassIr ir = unit.ir();
     final String indent = INDENT.repeat(depth);
     final boolean isInterface = ir.isInterface();
+    final boolean isEnum = unit.enumConstants() != null;
+    final boolean isRecord = ir.isRecord();
     final StringBuilder head = new StringBuilder(indent);
-    head.append(classModifiers(unit.flags(), isInterface, depth > 0));
-    head.append(isInterface ? "interface " : "class ").append(unit.simpleName());
+    head.append(classModifiers(unit, isInterface, isEnum, isRecord, depth > 0));
+    head.append(isInterface ? "interface " : isEnum ? "enum " : isRecord ? "record " : "class ");
+    head.append(unit.simpleName());
+    if (isRecord) {
+      head.append(
+          ir.recordComponents().stream()
+              .map(c -> names.name(c.type()) + " " + c.name())
+              .collect(Collectors.joining(", ", "(", ")")));
+    }
     final List<ClassDesc> interfaces = new ArrayList<>(ir.interfaces());
-    if (!isInterface && ir.superclass() != null && !ir.superclass().equals(Types.OBJECT)) {
+    if (!isInterface
+        && !isEnum
+        && !isRecord
+        && ir.superclass() != null
+        && !ir.superclass().equals(Types.OBJECT)) {
       head.append(" extends ").append(names.name(ir.superclass()));
     }
     if (!interfaces.isEmpty()) {
@@ -73,8 +86,11 @@ public final class JavaPrinter {
     out.append(head).append(" {\n");
 
     final List<String> members = new ArrayList<>();
+    if (isEnum) {
+      members.add(enumConstants(unit, depth + 1));
+    }
     for (final ClassIr.FieldIr field : ir.fields()) {
-      if (!Flags.has(field.flags(), Flags.SYNTHETIC)) {
+      if (isPrintedField(field, isEnum, isRecord)) {
         members.add(field(field, isInterface, depth + 1));
       }
     }
@@ -93,8 +109,75 @@ public final class JavaPrinter {
     out.append(indent).append("}\n");
   }
 
+  /** The members of a class body, as used for an enum constant that has its own body. */
+  private String constantBody(final ClassUnit unit, final int depth) {
+    final List<String> members = new ArrayList<>();
+    for (final ClassIr.FieldIr field : unit.ir().fields()) {
+      if (isPrintedField(field, false, false)) {
+        members.add(field(field, false, depth + 1));
+      }
+    }
+    for (final ClassUnit.MethodSource method : unit.methods()) {
+      if (method.method().name().equals("<init>")) {
+        continue;
+      }
+      final String text = method(unit, method, depth + 1);
+      if (text != null) {
+        members.add(text);
+      }
+    }
+    return String.join("\n", members);
+  }
+
+  private String enumConstants(final ClassUnit unit, final int depth) {
+    final String indent = INDENT.repeat(depth);
+    final StringBuilder sb = new StringBuilder();
+    final var constants = unit.enumConstants();
+    for (int i = 0; i < constants.size(); i++) {
+      final ClassUnit.EnumConstant c = constants.get(i);
+      sb.append(indent).append(c.name());
+      if (!c.arguments().isEmpty()) {
+        sb.append(
+            c.arguments().stream()
+                .map(exprPrinter::print)
+                .collect(Collectors.joining(", ", "(", ")")));
+      }
+      if (c.body() != null) {
+        sb.append(" {\n").append(constantBody(c.body(), depth)).append(indent).append("}");
+      }
+      sb.append(i + 1 < constants.size() ? ",\n" : ";\n");
+    }
+    if (constants.isEmpty()) {
+      sb.append(indent).append(";\n");
+    }
+    return sb.toString();
+  }
+
+  /**
+   * Compiler-generated members are left out, except the this$0 and val$x fields that an inner class
+   * needs to keep an outer instance and captured values; those are real, printable state.
+   */
+  private static boolean isPrintedField(
+      final ClassIr.FieldIr f, final boolean isEnum, final boolean isRecord) {
+    if (isEnum && Flags.has(f.flags(), Flags.ENUM)) {
+      return false;
+    }
+    if (isRecord && !Flags.has(f.flags(), Flags.STATIC)) {
+      return false;
+    }
+    if (Flags.has(f.flags(), Flags.SYNTHETIC)) {
+      return f.name().startsWith("this$") || f.name().startsWith("val$");
+    }
+    return true;
+  }
+
   private static String classModifiers(
-      final int flags, final boolean isInterface, final boolean nested) {
+      final ClassUnit unit,
+      final boolean isInterface,
+      final boolean isEnum,
+      final boolean isRecord,
+      final boolean nested) {
+    final int flags = unit.flags();
     final StringBuilder sb = new StringBuilder();
     if (Flags.has(flags, Flags.PUBLIC)) {
       sb.append("public ");
@@ -105,13 +188,14 @@ public final class JavaPrinter {
     if (nested && Flags.has(flags, Flags.PRIVATE)) {
       sb.append("private ");
     }
-    if (Flags.has(flags, Flags.ABSTRACT) && !isInterface) {
+    if (Flags.has(flags, Flags.ABSTRACT) && !isInterface && !isEnum) {
       sb.append("abstract ");
     }
-    if (nested && Flags.has(flags, Flags.STATIC) && !isInterface) {
+    final boolean implicitlyStatic = isInterface || isEnum || isRecord;
+    if (nested && !implicitlyStatic && (Flags.has(flags, Flags.STATIC) || unit.forceStatic())) {
       sb.append("static ");
     }
-    if (Flags.has(flags, Flags.FINAL)) {
+    if (Flags.has(flags, Flags.FINAL) && !isEnum && !isRecord) {
       sb.append("final ");
     }
     return sb.toString();
@@ -171,7 +255,8 @@ public final class JavaPrinter {
       final ClassUnit unit, final ClassUnit.MethodSource source, final int depth) {
     final ClassIr.MethodIr m = source.method();
     final int flags = m.flags();
-    if (Flags.has(flags, Flags.SYNTHETIC) || Flags.has(flags, Flags.BRIDGE)) {
+    final boolean accessor = m.name().startsWith("access$");
+    if (!accessor && (Flags.has(flags, Flags.SYNTHETIC) || Flags.has(flags, Flags.BRIDGE))) {
       return null;
     }
     final boolean isConstructor = m.name().equals("<init>");
@@ -188,15 +273,21 @@ public final class JavaPrinter {
       }
       sb.append(indent).append("static");
     } else {
+      final boolean enumConstructor = isConstructor && unit.enumConstants() != null;
       sb.append(indent)
           .append(
-              methodModifiers(unit.ir(), flags, source.body() == null && source.failure() == null));
+              enumConstructor
+                  ? ""
+                  : methodModifiers(
+                      unit.ir(), flags, source.body() == null && source.failure() == null));
       if (isConstructor) {
         sb.append(unit.simpleName());
       } else {
         sb.append(names.name(m.descriptor().returnType())).append(' ').append(m.name());
       }
-      sb.append('(').append(parameters(m, source)).append(')');
+      if (!source.compact()) {
+        sb.append('(').append(parameters(m, source)).append(')');
+      }
       if (!m.exceptions().isEmpty()) {
         sb.append(" throws ")
             .append(m.exceptions().stream().map(names::name).collect(Collectors.joining(", ")));
@@ -274,7 +365,7 @@ public final class JavaPrinter {
   private String parameters(final ClassIr.MethodIr m, final ClassUnit.MethodSource source) {
     final var descriptor = m.descriptor();
     final List<String> parts = new ArrayList<>();
-    for (int i = 0; i < descriptor.parameterCount(); i++) {
+    for (int i = source.hiddenParameters(); i < descriptor.parameterCount(); i++) {
       final String name =
           i < source.parameterNames().size() ? source.parameterNames().get(i) : "arg" + i;
       String type = names.name(descriptor.parameterType(i));
@@ -342,13 +433,17 @@ public final class JavaPrinter {
       final ClassUnit unit, final ClassUnit.MethodSource source, final List<Stmt> body) {
     if (source.failure() != null
         || body == null
-        || source.method().descriptor().parameterCount() != 0) {
+        || source.method().descriptor().parameterCount() != source.hiddenParameters()
+        || source.compact()) {
       return false;
     }
     final long constructors =
         unit.methods().stream().filter(m -> m.method().name().equals("<init>")).count();
     if (constructors != 1 || withoutImplicitSuper(body).size() != 0) {
       return false;
+    }
+    if (unit.enumConstants() != null) {
+      return true;
     }
     final int visibilityMask = Flags.PUBLIC | Flags.PROTECTED | Flags.PRIVATE;
     return (source.method().flags() & visibilityMask) == (unit.flags() & visibilityMask);

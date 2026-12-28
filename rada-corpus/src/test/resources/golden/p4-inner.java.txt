@@ -1,0 +1,169 @@
+public class Fixture {
+    private int base;
+
+    private static int hits;
+
+    public Fixture() {
+        this.base = 10;
+    }
+
+    int useInner() {
+        Fixture.Inner in = new Fixture.Inner(this);
+        in.bump();
+        return in.get();
+    }
+
+    Runnable anonymous(int k) {
+        return new Fixture.$1(this, k);
+    }
+
+    int local(int k) {
+        return new Fixture.$1Loc(this, k).f();
+    }
+
+    static int staticAnonymous(int k) {
+        Runnable r = new Fixture.$2(k);
+        r.run();
+        r.run();
+        return Fixture.hits;
+    }
+
+    static Fixture.Greeter greeter(String prefix) {
+        return new Fixture.$3(prefix);
+    }
+
+    int nestedInner() {
+        Fixture.Counter c = new Fixture.Counter(this);
+        c.next();
+        return c.next();
+    }
+
+    private int secret() {
+        return 99;
+    }
+
+    int privateAccess() {
+        return new Fixture.Peek(this).look();
+    }
+
+    public static String run() {
+        Fixture f = new Fixture();
+        f.anonymous(5).run();
+        return "" + f.useInner() + '|' + Fixture.hits + '|' + f.local(4) + '|' + Fixture.staticAnonymous(3) + '|' + Fixture.greeter("hi ").greet("bob") + '|' + f.nestedInner() + '|' + f.privateAccess() + '|' + new Fixture.Nested().twice(21);
+    }
+
+    static class Inner {
+        int v;
+
+        final Fixture this$0;
+
+        Inner(Fixture this$0) {
+            this.this$0 = this$0;
+            this.v = 3;
+        }
+
+        int get() {
+            return this.v + this.this$0.base;
+        }
+
+        void bump() {
+            Fixture tmp1 = this.this$0;
+            tmp1.base++;
+        }
+    }
+
+    static class $1 implements Runnable {
+        final int val$k;
+
+        final Fixture this$0;
+
+        $1(Fixture this$0, int arg1) {
+            this.val$k = arg1;
+            this.this$0 = this$0;
+        }
+
+        public void run() {
+            Fixture.hits += this.val$k + this.this$0.base;
+        }
+    }
+
+    static class $1Loc {
+        final int val$k;
+
+        final Fixture this$0;
+
+        $1Loc(Fixture this$0, int arg1) {
+            this.val$k = arg1;
+            this.this$0 = this$0;
+        }
+
+        int f() {
+            return this.val$k * 2 + this.this$0.base;
+        }
+    }
+
+    static class $2 implements Runnable {
+        int calls;
+
+        final int val$k;
+
+        $2(int arg0) {
+            this.val$k = arg0;
+        }
+
+        public void run() {
+            this.calls++;
+            Fixture.hits += this.val$k * this.calls;
+        }
+    }
+
+    static class $3 implements Fixture.Greeter {
+        final String val$prefix;
+
+        $3(String arg0) {
+            this.val$prefix = arg0;
+        }
+
+        public String greet(String name) {
+            return this.val$prefix.concat(name);
+        }
+    }
+
+    static class Counter {
+        private int c;
+
+        final Fixture this$0;
+
+        Counter(Fixture this$0) {
+            this.this$0 = this$0;
+        }
+
+        int next() {
+            int tmp1 = this.c + 1;
+            this.c = tmp1;
+            return tmp1 + this.this$0.base;
+        }
+    }
+
+    static class Peek {
+        final Fixture this$0;
+
+        Peek(Fixture this$0) {
+            this.this$0 = this$0;
+        }
+
+        int look() {
+            return this.this$0.secret() + this.this$0.base;
+        }
+    }
+
+    interface Greeter {
+        String greet(String arg0);
+    }
+
+    static class Nested {
+        int twice(int x) {
+            return x * 2;
+        }
+    }
+}

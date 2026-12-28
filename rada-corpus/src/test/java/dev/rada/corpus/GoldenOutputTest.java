@@ -27,7 +27,10 @@ class GoldenOutputTest {
           "p3-exceptions",
           "p4-strings",
           "p4-statements",
-          "p4-lambdas");
+          "p4-lambdas",
+          "p4-enums",
+          "p4-records",
+          "p4-inner");
 
   static Stream<String> fixtures() {
     return FIXTURES.stream();
