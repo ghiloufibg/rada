@@ -1,0 +1,5 @@
+target/
+claudedocs/
+.idea/workspace.xml
+*.class
+*.log

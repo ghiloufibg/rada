@@ -1,0 +1,18 @@
+#!/bin/sh
+msg_file="$1"
+msg=$(grep -v '^#' "$msg_file")
+first=$(printf '%s\n' "$msg" | head -n 1)
+lines=$(printf '%s\n' "$msg" | sed '/^[[:space:]]*$/d' | wc -l)
+
+if ! printf '%s' "$first" | grep -Eq '^(feat|fix|chore|refactor|docs|test|build|ci|perf|style|revert)(\([a-z0-9-]+\))?!?: .+'; then
+  echo "commit-msg: subject must follow Conventional Commits (feat|fix|chore|refactor|docs|test|...): <subject>" >&2
+  exit 1
+fi
+if [ "$lines" -gt 3 ]; then
+  echo "commit-msg: at most 3 lines allowed (found $lines)" >&2
+  exit 1
+fi
+if printf '%s' "$msg" | grep -Eiq 'claude|anthropic|copilot|chatgpt|openai|gemini|\bgpt\b|\bllm\b|ai assistant|co-authored-by'; then
+  echo "commit-msg: message must not mention an AI assistant" >&2
+  exit 1
+fi
