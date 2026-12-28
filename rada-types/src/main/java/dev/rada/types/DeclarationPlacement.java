@@ -110,6 +110,11 @@ public final class DeclarationPlacement {
     if (first instanceof Stmt.ForEach f && f.variable().equals(v)) {
       return false;
     }
+    if (first instanceof Stmt.For loop
+        && (Stmts.mentions(loop.update(), v) || Stmts.mentions(loop.init(), v))) {
+      // a for header cannot hold the declaration of a variable the body or condition also uses
+      return false;
+    }
     int blocksMentioning = 0;
     for (final List<Stmt> inner : Stmts.blocks(first)) {
       if (Stmts.mentions(inner, v)) {

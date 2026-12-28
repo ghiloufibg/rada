@@ -51,8 +51,11 @@ public final class StatementCopies {
       return block;
     }
     final List<Stmt> nested = new ArrayList<>(block.size());
-    for (final Stmt s : block) {
-      nested.add(Stmts.mapBlocks(s, inner -> stripList(inner, copy, false)));
+    for (int i = 0; i < block.size(); i++) {
+      final Stmt s = block.get(i);
+      // the arms of an if that ends the list leave it just like the list itself does
+      final boolean tailIf = endFallsOut && i == block.size() - 1 && s instanceof Stmt.If;
+      nested.add(Stmts.mapBlocks(s, inner -> stripList(inner, copy, tailIf)));
     }
     final List<Stmt> result = new ArrayList<>(nested);
     final int k = copy.size();

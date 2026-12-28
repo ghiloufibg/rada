@@ -862,6 +862,11 @@ public final class MethodLifter {
       final List<Expr> carried = new ArrayList<>();
       for (int depth = 0; depth < stack.size(); depth++) {
         final Expr e = stack.get(depth);
+        if (e instanceof Uninit) {
+          // an object between new and its constructor call has no value to store; carry it as is
+          carried.add(e);
+          continue;
+        }
         final Variable v = stackVariable(joinBlock, depth, e.type());
         if (!(e instanceof Var existing && existing.variable().equals(v))) {
           out.add(new Stmt.Assign(new Var(v), Exprs.coerce(e, v.type(), false)));

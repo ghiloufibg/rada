@@ -202,7 +202,7 @@ final class Emitter {
     }
     for (final TryGroups.Group g : groups) {
       if (g.startBlock() == b && startedTries.add(g)) {
-        return emitTry(g, out);
+        return emitTry(g, follow, out);
       }
     }
     done.add(b);
@@ -211,8 +211,9 @@ final class Emitter {
     return emitTerminator(b, node.terminator(), follow, out);
   }
 
-  private int emitTry(final TryGroups.Group group, final List<Stmt> out) {
-    final int after = tryExit(group);
+  private int emitTry(final TryGroups.Group group, final int follow, final List<Stmt> out) {
+    final int own = tryExit(group);
+    final int after = own != EXIT ? own : follow;
     final List<Stmt> body = region(group.startBlock(), after);
     final List<Stmt.CatchClause> clauses = new ArrayList<>();
     for (final TryGroups.Catch c : group.catches()) {
@@ -258,7 +259,36 @@ final class Emitter {
         }
       }
     }
-    return best != Integer.MAX_VALUE ? best : EXIT;
+    if (best != Integer.MAX_VALUE) {
+      return best;
+    }
+    // The body never completes normally (it returns or throws); code after the statement is then
+    // reached through a handler, and it is the first join block that handler flows into.
+    for (final TryGroups.Catch c : group.catches()) {
+      if (c.types().contains(java.lang.constant.ConstantDescs.CD_Throwable)) {
+        continue;
+      }
+      int current = c.handlerBlock();
+      final Set<Integer> seen = new HashSet<>();
+      while (seen.add(current)) {
+        final FlowGraph.Node node = graph.node(current);
+        if (!(node.terminator() instanceof Cfg.Terminator.Goto g)) {
+          break;
+        }
+        current = g.target();
+        if (predecessors.get(current).size() > 1
+            && !handlers.contains(current)
+            && !done.contains(current)
+            && !startsOrHandlesAnotherTry(current)) {
+          return current;
+        }
+      }
+    }
+    return EXIT;
+  }
+
+  private boolean startsOrHandlesAnotherTry(final int block) {
+    return groups.stream().anyMatch(g -> g.startBlock() == block || g.handlers().contains(block));
   }
 
   private boolean isJumpTarget(final int target) {
@@ -280,12 +310,29 @@ final class Emitter {
     };
   }
 
+  /**
+   * A tail that several paths reach and that only returns or throws is copied to each of them: a
+   * chain of blocks joined by plain jumps, ending in a block that leaves the method.
+   */
   private void inlineTerminal(final int b, final List<Stmt> out) {
-    final FlowGraph.Node node = graph.node(b);
-    if (node.terminator() instanceof Cfg.Terminator.End
-        && node.statements().size() <= MAX_INLINED_TERMINAL) {
-      out.addAll(node.statements());
-      return;
+    final List<Stmt> copy = new ArrayList<>();
+    int current = b;
+    final Set<Integer> seen = new HashSet<>();
+    while (seen.add(current)) {
+      final FlowGraph.Node node = graph.node(current);
+      copy.addAll(node.statements());
+      if (node.terminator() instanceof Cfg.Terminator.End) {
+        if (copy.size() <= MAX_INLINED_TERMINAL) {
+          out.addAll(copy);
+          return;
+        }
+        break;
+      }
+      if (!(node.terminator() instanceof Cfg.Terminator.Goto g)
+          || copy.size() > MAX_INLINED_TERMINAL) {
+        break;
+      }
+      current = g.target();
     }
     throw new Unstructured("Block " + b + " is reached from several places that cannot be joined");
   }
@@ -327,6 +374,56 @@ final class Emitter {
     return null;
   }
 
+  /**
+   * When arms that return or throw make the exit the post-dominator, the code both remaining arms
+   * continue with is still the join: the earliest block reachable from both, inside the current
+   * loop, that is not already emitted and not a jump target.
+   */
+  private int commonSuccessor(final int first, final int second) {
+    final Set<Integer> fromFirst = reachable(first);
+    final Set<Integer> fromSecond = reachable(second);
+    final Scope loop = innermostLoop();
+    int best = EXIT;
+    for (final int n : fromFirst) {
+      if (!fromSecond.contains(n)
+          || done.contains(n)
+          || isJumpTarget(n)
+          || (loop != null && !loop.body.contains(n))) {
+        continue;
+      }
+      if (best == EXIT || dominance.rank(n) < dominance.rank(best)) {
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  private Set<Integer> reachable(final int start) {
+    final Set<Integer> seen = new HashSet<>();
+    final Deque<Integer> work = new ArrayDeque<>();
+    work.push(start);
+    while (!work.isEmpty()) {
+      final int n = work.pop();
+      if (!seen.add(n)) {
+        continue;
+      }
+      if (n != start && isJumpTarget(n)) {
+        // a jump target (loop header, loop exit) ends the path: going on would wrap around the loop
+        continue;
+      }
+      final FlowGraph.Node node = graph.node(n);
+      if (node != null) {
+        node.terminator().successors().forEach(work::push);
+        for (final TryGroups.Group g : groups) {
+          if (g.startBlock() == n) {
+            g.handlers().forEach(work::push);
+          }
+        }
+      }
+    }
+    return seen;
+  }
+
   private int mergePoint(final int b) {
     final int m = ipdom.get(b);
     if (m == EXIT) {
@@ -343,7 +440,10 @@ final class Emitter {
 
   private int emitBranch(
       final int b, final Cfg.Terminator.Branch br, final int follow, final List<Stmt> out) {
-    final int merge = mergePoint(b);
+    int merge = mergePoint(b);
+    if (merge == EXIT) {
+      merge = commonSuccessor(br.whenTrue(), br.whenFalse());
+    }
     final int whenTrue = br.whenTrue();
     final int whenFalse = br.whenFalse();
     if (merge != EXIT && merge == whenFalse) {

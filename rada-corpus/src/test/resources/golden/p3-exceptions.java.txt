@@ -117,14 +117,12 @@ public class Fixture {
         int total = 0;
         for (int i = 0; i < n; i++) {
             try {
-                if (i == 2) {
-                    continue;
+                if (i != 2) {
+                    if (i == 5) {
+                        break;
+                    }
+                    total += i;
                 }
-                if (i == 5) {
-                    break;
-                }
-                total += i;
-                continue;
             } finally {
                 total += 100;
             }
