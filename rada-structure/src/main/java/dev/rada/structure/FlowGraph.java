@@ -1,0 +1,218 @@
+package dev.rada.structure;
+
+import dev.rada.ir.Cfg;
+import dev.rada.ir.Expr;
+import dev.rada.ir.Expr.Binary;
+import dev.rada.ir.Expr.BinaryOp;
+import dev.rada.ir.Exprs;
+import dev.rada.ir.Stmt;
+import dev.rada.ir.Types;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+/** Mutable copy of the reachable part of a CFG that the structurer simplifies in place. */
+final class FlowGraph {
+  record Node(List<Stmt> statements, Cfg.Terminator terminator) {}
+
+  private final Map<Integer, Node> nodes = new TreeMap<>();
+  private final int entry;
+
+  FlowGraph(final Cfg cfg) {
+    this.entry = cfg.entry();
+    final Map<Integer, List<Integer>> successors = new HashMap<>();
+    for (final Cfg.Block b : cfg.blocks()) {
+      successors.put(b.id(), b.terminator().successors());
+    }
+    final Set<Integer> reachable = new HashSet<>(Dominance.reversePostOrder(entry, successors));
+    for (final Cfg.Block b : cfg.blocks()) {
+      if (reachable.contains(b.id())) {
+        nodes.put(b.id(), new Node(b.statements(), b.terminator()));
+      }
+    }
+  }
+
+  int entry() {
+    return entry;
+  }
+
+  Map<Integer, Node> nodes() {
+    return nodes;
+  }
+
+  Node node(final int id) {
+    return nodes.get(id);
+  }
+
+  Map<Integer, List<Integer>> successors() {
+    final Map<Integer, List<Integer>> result = new LinkedHashMap<>();
+    nodes.forEach((id, n) -> result.put(id, n.terminator().successors()));
+    return result;
+  }
+
+  Map<Integer, List<Integer>> predecessors() {
+    final Map<Integer, List<Integer>> result = new HashMap<>();
+    nodes.keySet().forEach(id -> result.put(id, new ArrayList<>()));
+    nodes.forEach((id, n) -> n.terminator().successors().forEach(s -> result.get(s).add(id)));
+    return result;
+  }
+
+  /**
+   * Bypasses blocks that only jump somewhere else, which javac leaves behind for break/continue.
+   */
+  void threadJumps() {
+    boolean changed = true;
+    while (changed) {
+      changed = false;
+      for (final int id : new ArrayList<>(nodes.keySet())) {
+        final Node node = nodes.get(id);
+        if (id == entry
+            || node == null
+            || !node.statements().isEmpty()
+            || !(node.terminator() instanceof Cfg.Terminator.Goto g)
+            || g.target() == id) {
+          continue;
+        }
+        redirect(id, g.target());
+        nodes.remove(id);
+        changed = true;
+      }
+    }
+    for (final var e : new ArrayList<>(nodes.entrySet())) {
+      if (e.getValue().terminator() instanceof Cfg.Terminator.Branch b
+          && b.whenTrue() == b.whenFalse()) {
+        final List<Stmt> statements = new ArrayList<>(e.getValue().statements());
+        if (b.condition() instanceof Expr.Call) {
+          statements.add(new Stmt.ExprStmt(b.condition()));
+        }
+        nodes.put(e.getKey(), new Node(statements, new Cfg.Terminator.Goto(b.whenTrue())));
+      }
+    }
+  }
+
+  private void redirect(final int from, final int to) {
+    for (final var e : new ArrayList<>(nodes.entrySet())) {
+      final Cfg.Terminator t = e.getValue().terminator();
+      final Cfg.Terminator rewritten =
+          switch (t) {
+            case Cfg.Terminator.Goto g -> g.target() == from ? new Cfg.Terminator.Goto(to) : g;
+            case Cfg.Terminator.Branch b ->
+                new Cfg.Terminator.Branch(
+                    b.condition(),
+                    b.whenTrue() == from ? to : b.whenTrue(),
+                    b.whenFalse() == from ? to : b.whenFalse());
+            case Cfg.Terminator.Switch s ->
+                new Cfg.Terminator.Switch(
+                    s.selector(),
+                    s.keys(),
+                    s.targets().stream().map(x -> x == from ? to : x).toList(),
+                    s.defaultTarget() == from ? to : s.defaultTarget());
+            case Cfg.Terminator.End end -> end;
+          };
+      if (rewritten != t) {
+        nodes.put(e.getKey(), new Node(e.getValue().statements(), rewritten));
+      }
+    }
+  }
+
+  /**
+   * Collapses chains of conditional branches that javac produces for {@code &&} and {@code ||} into
+   * single branches with combined conditions.
+   */
+  void mergeConditions() {
+    boolean changed = true;
+    while (changed) {
+      changed = false;
+      final Map<Integer, List<Integer>> preds = predecessors();
+      for (final int id : new ArrayList<>(nodes.keySet())) {
+        final Node node = nodes.get(id);
+        if (node == null || !(node.terminator() instanceof Cfg.Terminator.Branch b)) {
+          continue;
+        }
+        if (tryAnd(id, node, b, preds) || tryOr(id, node, b, preds)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+
+  private boolean mergeable(
+      final int target, final int from, final Map<Integer, List<Integer>> preds) {
+    final Node n = nodes.get(target);
+    return n != null
+        && target != from
+        && target != entry
+        && n.statements().isEmpty()
+        && n.terminator() instanceof Cfg.Terminator.Branch
+        && preds.get(target).size() == 1
+        && preds.get(target).get(0) == from;
+  }
+
+  private static Expr and(final Expr a, final Expr b) {
+    return new Binary(BinaryOp.LAND, a, b, Types.BOOLEAN);
+  }
+
+  private static Expr or(final Expr a, final Expr b) {
+    return new Binary(BinaryOp.LOR, a, b, Types.BOOLEAN);
+  }
+
+  /** b: if (c1) goto second else goto F; second: if (c2) goto T2 else goto F2. */
+  private boolean tryAnd(
+      final int id,
+      final Node node,
+      final Cfg.Terminator.Branch b,
+      final Map<Integer, List<Integer>> preds) {
+    final int second = b.whenTrue();
+    if (!mergeable(second, id, preds)) {
+      return false;
+    }
+    final Cfg.Terminator.Branch s = (Cfg.Terminator.Branch) nodes.get(second).terminator();
+    final Cfg.Terminator merged;
+    if (s.whenFalse() == b.whenFalse()) {
+      merged =
+          new Cfg.Terminator.Branch(and(b.condition(), s.condition()), s.whenTrue(), b.whenFalse());
+    } else if (s.whenTrue() == b.whenFalse()) {
+      merged =
+          new Cfg.Terminator.Branch(
+              and(b.condition(), Exprs.negate(s.condition())), s.whenFalse(), b.whenFalse());
+    } else {
+      return false;
+    }
+    nodes.put(id, new Node(node.statements(), merged));
+    nodes.remove(second);
+    return true;
+  }
+
+  /** b: if (c1) goto T else goto second; second: if (c2) goto T2 else goto F2. */
+  private boolean tryOr(
+      final int id,
+      final Node node,
+      final Cfg.Terminator.Branch b,
+      final Map<Integer, List<Integer>> preds) {
+    final int second = b.whenFalse();
+    if (!mergeable(second, id, preds)) {
+      return false;
+    }
+    final Cfg.Terminator.Branch s = (Cfg.Terminator.Branch) nodes.get(second).terminator();
+    final Cfg.Terminator merged;
+    if (s.whenTrue() == b.whenTrue()) {
+      merged =
+          new Cfg.Terminator.Branch(or(b.condition(), s.condition()), b.whenTrue(), s.whenFalse());
+    } else if (s.whenFalse() == b.whenTrue()) {
+      merged =
+          new Cfg.Terminator.Branch(
+              or(b.condition(), Exprs.negate(s.condition())), b.whenTrue(), s.whenTrue());
+    } else {
+      return false;
+    }
+    nodes.put(id, new Node(node.statements(), merged));
+    nodes.remove(second);
+    return true;
+  }
+}

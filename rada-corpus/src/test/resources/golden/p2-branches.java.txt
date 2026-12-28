@@ -1,0 +1,139 @@
+public class Fixture {
+    static int abs(int x) {
+        if (x >= 0) {
+            return x;
+        }
+        return -x;
+    }
+
+    static String sign(int x) {
+        if (x <= 0) {
+            if (x >= 0) {
+                return "zero";
+            }
+            return "neg";
+        }
+        return "pos";
+    }
+
+    static int max3(int a, int b, int c) {
+        int m = a;
+        if (b > m) {
+            m = b;
+        }
+        if (c > m) {
+            m = c;
+        }
+        return m;
+    }
+
+    static int ifElseAssign(int x) {
+        int r;
+        if (x % 2 != 0) {
+            r = 3 * x + 1;
+        } else {
+            r = x / 2;
+        }
+        return r;
+    }
+
+    static boolean both(int a, int b) {
+        if (a <= 0 || b <= 0) {
+            return false;
+        }
+        return true;
+    }
+
+    static boolean either(int a, int b) {
+        if (a > 0 || b > 0) {
+            return true;
+        }
+        return false;
+    }
+
+    static int mixed(int a, int b, int c) {
+        if ((a <= 0 || b <= 0) && c <= 0) {
+            if (a >= 0 || b >= 0 && c >= 0) {
+                return 3;
+            }
+            return 2;
+        }
+        return 1;
+    }
+
+    static int nestedIf(int a, int b) {
+        int r = 0;
+        if (a <= 0) {
+            r = 3;
+        } else {
+            if (b <= 0) {
+                r = 2;
+            } else {
+                r = 1;
+            }
+            r += 10;
+        }
+        return r;
+    }
+
+    static int nullChecks(String s, Object o) {
+        int r = 0;
+        if (s == null) {
+            r++;
+        }
+        if (o != null) {
+            r += 2;
+        }
+        if (s != null && s.length() > 2) {
+            r += 4;
+        }
+        return r;
+    }
+
+    static boolean comparison(int a, int b) {
+        return a < b;
+    }
+
+    static boolean negated(int a, int b) {
+        return a != b;
+    }
+
+    static boolean logical(boolean x, boolean y) {
+        return x && !y || !x && y;
+    }
+
+    static int ternary(int a, int b) {
+        return a <= b ? b - a : a - b;
+    }
+
+    static String ternaryChain(int x) {
+        return x >= 0 ? x != 0 ? "pos" : "zero" : "neg";
+    }
+
+    static int ternaryArg(boolean f) {
+        return Math.abs(!f ? 7 : -5);
+    }
+
+    static boolean floats(double a, double b) {
+        boolean r = a < b;
+        if (!(a >= b)) {
+            r = r;
+        }
+        return r;
+    }
+
+    static boolean nan(double a) {
+        return a != a;
+    }
+
+    static long longs(long a, long b) {
+        if (a <= b) {
+            return b - a;
+        }
+        return a - b;
+    }
+
+    public static String run() {
+        return new StringBuilder().append(Fixture.abs(-4)).append(Fixture.abs(5)).append(',').append(Fixture.sign(3)).append(Fixture.sign(-3)).append(Fixture.sign(0)).append(',').append(Fixture.max3(1, 9, 4)).append(Fixture.max3(7, 2, 3)).append(Fixture.max3(1, 2, 3)).append(',').append(Fixture.ifElseAssign(10)).append(Fixture.ifElseAssign(7)).append(',').append(Fixture.both(1, 1)).append(Fixture.both(1, -1)).append(Fixture.both(-1, 1)).append(',').append(Fixture.either(1, -1)).append(Fixture.either(-1, -1)).append(Fixture.either(-1, 1)).append(',').append(Fixture.mixed(1, 1, 0)).append(Fixture.mixed(0, 0, 1)).append(Fixture.mixed(-1, -1, 0)).append(Fixture.mixed(-1, 1, -1)).append(Fixture.mixed(0, 0, 0)).append(',').append(Fixture.nestedIf(1, 1)).append(Fixture.nestedIf(1, -1)).append(Fixture.nestedIf(-1, 0)).append(',').append(Fixture.nullChecks(null, null)).append(Fixture.nullChecks("abc", "x")).append(Fixture.nullChecks("a", null)).append(',').append(Fixture.comparison(1, 2)).append(Fixture.comparison(2, 1)).append(Fixture.negated(1, 1)).append(Fixture.negated(1, 2)).append(',').append(Fixture.logical(true, false)).append(Fixture.logical(true, true)).append(Fixture.logical(false, true)).append(',').append(Fixture.ternary(5, 3)).append(Fixture.ternary(3, 5)).append(',').append(Fixture.ternaryChain(-1)).append(Fixture.ternaryChain(0)).append(Fixture.ternaryChain(1)).append(',').append(Fixture.ternaryArg(true)).append(Fixture.ternaryArg(false)).append(',').append(Fixture.floats(1.0, 2.0)).append(Fixture.floats(2.0, 1.0)).append(Fixture.floats(Double.NaN, 1.0)).append(',').append(Fixture.nan(Double.NaN)).append(Fixture.nan(1.0)).append(',').append(Fixture.longs(9L, 4L)).append(Fixture.longs(4L, 9L)).toString();
+    }
+}

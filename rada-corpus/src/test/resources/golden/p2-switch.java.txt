@@ -1,0 +1,162 @@
+public class Fixture {
+    static String dense(int x) {
+        switch (x) {
+            case 0:
+                return "zero";
+            case 1:
+                return "one";
+            case 2:
+                return "two";
+            default:
+                return "many";
+        }
+    }
+
+    static int sparse(int x) {
+        int r = 0;
+        switch (x) {
+            case 10:
+                r = 1;
+                break;
+            case 100:
+                r = 2;
+                break;
+            case 1000:
+                r = 3;
+                break;
+            default:
+                r = -1;
+        }
+        return r;
+    }
+
+    static int fallThrough(int x) {
+        int r = 0;
+        switch (x) {
+            case 1:
+                r++;
+            case 2:
+                r += 10;
+                break;
+            case 3:
+                r += 100;
+            default:
+                r += 1000;
+        }
+        return r;
+    }
+
+    static int sharedLabels(int x) {
+        switch (x) {
+            case 1:
+            case 2:
+            case 3:
+                return 10;
+            case 4:
+                return 20;
+            default:
+                return 0;
+        }
+    }
+
+    static int noDefault(int x) {
+        int r = 5;
+        switch (x) {
+            case 1:
+                r = 6;
+                break;
+            case 2:
+                r = 7;
+        }
+        return r;
+    }
+
+    static int inLoop(int n) {
+        int total = 0;
+        int selected = 0;
+        int i = 0;
+        int state = 0;
+        dispatch:
+        while (true) {
+            switch (state) {
+                case 0:
+                    total = 0;
+                    i = 0;
+                    state = 1;
+                    continue dispatch;
+                case 1:
+                    if (i >= n) {
+                        state = 9;
+                        continue dispatch;
+                    } else {
+                        state = 2;
+                        continue dispatch;
+                    }
+                case 2:
+                    selected = i % 4;
+                    if (selected == 0) {
+                        state = 3;
+                        continue dispatch;
+                    }
+                    if (selected == 1) {
+                        state = 8;
+                        continue dispatch;
+                    }
+                    if (selected == 2) {
+                        state = 5;
+                        continue dispatch;
+                    }
+                    state = 6;
+                    continue dispatch;
+                case 3:
+                    total++;
+                    state = 7;
+                    continue dispatch;
+                case 5:
+                    total += 100;
+                    state = 7;
+                    continue dispatch;
+                case 6:
+                    total += 10000;
+                    state = 7;
+                    continue dispatch;
+                case 7:
+                    total += 5;
+                    state = 8;
+                    continue dispatch;
+                case 8:
+                    i++;
+                    state = 1;
+                    continue dispatch;
+                case 9:
+                    return total;
+            }
+        }
+    }
+
+    static String chars(char c) {
+        switch (c) {
+            case 'a':
+                return "A";
+            case 'b':
+                return "B";
+            default:
+                return "?";
+        }
+    }
+
+    static int negativeKeys(int x) {
+        switch (x) {
+            case -1:
+                return 1;
+            case -5:
+                return 5;
+            default:
+                return 0;
+        }
+    }
+
+    public static String run() {
+        return new StringBuilder().append(Fixture.dense(0)).append(Fixture.dense(1)).append(Fixture.dense(2)).append(Fixture.dense(9)).append(',').append(Fixture.sparse(10)).append(Fixture.sparse(100)).append(Fixture.sparse(1000)).append(Fixture.sparse(5)).append(',').append(Fixture.fallThrough(1)).append(',').append(Fixture.fallThrough(2)).append(',').append(Fixture.fallThrough(3)).append(',').append(Fixture.fallThrough(4)).append(',').append(Fixture.sharedLabels(2)).append(Fixture.sharedLabels(4)).append(Fixture.sharedLabels(8)).append(',').append(Fixture.noDefault(1)).append(Fixture.noDefault(2)).append(Fixture.noDefault(3)).append(',').append(Fixture.inLoop(9)).append(',').append(Fixture.chars('a')).append(Fixture.chars('b')).append(Fixture.chars('z')).append(',').append(Fixture.negativeKeys(-1)).append(Fixture.negativeKeys(-5)).append(Fixture.negativeKeys(3)).toString();
+    }
+}

@@ -61,8 +61,8 @@ public final class MethodLifter {
   private final Map<Label, Integer> labelIndex = new HashMap<>();
   private final List<LocalVariable> localVariableTable = new ArrayList<>();
   private final List<ExceptionCatch> catches = new ArrayList<>();
-  private final LocalVariables locals;
-  private final Map<Integer, Variable> stackVariables = new HashMap<>();
+  private LocalVariables locals;
+  private final Map<String, Variable> stackVariables = new HashMap<>();
   private int uninitCounter;
 
   private int[] blockOf;
@@ -84,7 +84,6 @@ public final class MethodLifter {
         catches.add(c);
       }
     }
-    this.locals = new LocalVariables(owner, isStatic, descriptor, localVariableTable, labelIndex);
   }
 
   public static MethodBody lift(final ClassDesc owner, final MethodModel method) {
@@ -103,6 +102,11 @@ public final class MethodLifter {
       }
     }
     blockOf[insns.size()] = starts.size();
+
+    final LocalWebs.Result webs =
+        LocalWebs.compute(insns, labelIndex, blockOf, starts, catches, isStatic, descriptor);
+    this.locals =
+        new LocalVariables(owner, isStatic, descriptor, localVariableTable, labelIndex, webs);
 
     final List<Cfg.TryRange> ranges = new ArrayList<>();
     for (final ExceptionCatch c : catches) {
@@ -217,10 +221,15 @@ public final class MethodLifter {
     return new Cfg.Block(id, from, to, state.out, terminator);
   }
 
-  private Variable stackVariable(final int depth, final ClassDesc type) {
+  /** One variable per (join block, stack depth), so each is consumed at exactly one place. */
+  private Variable stackVariable(final int joinBlock, final int depth, final ClassDesc type) {
     return stackVariables.computeIfAbsent(
-        depth,
-        d -> new Variable("stack" + d, type.equals(Types.NULL_TYPE) ? Types.OBJECT : type, false));
+        joinBlock + ":" + depth,
+        k ->
+            new Variable(
+                "stack" + Math.max(joinBlock, 0) + "_" + depth,
+                type.equals(Types.NULL_TYPE) ? Types.OBJECT : type,
+                false));
   }
 
   private static ClassDesc ofKind(final TypeKind kind) {
@@ -720,11 +729,20 @@ public final class MethodLifter {
       if (stack.isEmpty()) {
         return;
       }
+      int joinBlock = -1;
+      for (final int s : successors) {
+        if (s >= 0) {
+          joinBlock = s;
+          break;
+        }
+      }
       final List<Expr> carried = new ArrayList<>();
       for (int depth = 0; depth < stack.size(); depth++) {
         final Expr e = stack.get(depth);
-        final Variable v = stackVariable(depth, e.type());
-        out.add(new Stmt.Assign(new Var(v), Exprs.coerce(e, v.type(), false)));
+        final Variable v = stackVariable(joinBlock, depth, e.type());
+        if (!(e instanceof Var existing && existing.variable().equals(v))) {
+          out.add(new Stmt.Assign(new Var(v), Exprs.coerce(e, v.type(), false)));
+        }
         carried.add(new Var(v));
       }
       stack.clear();

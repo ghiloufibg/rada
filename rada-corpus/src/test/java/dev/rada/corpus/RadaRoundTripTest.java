@@ -23,9 +23,24 @@ class RadaRoundTripTest {
                     .map(r -> new Case(f, r, true)));
   }
 
+  /** Without a LocalVariableTable names and types of locals must be inferred. */
+  static Stream<Case> withoutDebugInfo() {
+    return Fixtures.discover().stream()
+        .filter(f -> f.supports(17))
+        .map(f -> new Case(f, 17, false));
+  }
+
   @ParameterizedTest
   @MethodSource("cases")
   void round_trip_preserves_behaviour(final Case c) {
+    final RoundTrip.Outcome outcome =
+        RoundTrip.verify(c.fixture(), c.release(), c.debugInfo(), new RadaDecompiler());
+    assertThat(outcome.passed()).as(c.toString() + "\n" + outcome).isTrue();
+  }
+
+  @ParameterizedTest
+  @MethodSource("withoutDebugInfo")
+  void round_trip_without_debug_information_preserves_behaviour(final Case c) {
     final RoundTrip.Outcome outcome =
         RoundTrip.verify(c.fixture(), c.release(), c.debugInfo(), new RadaDecompiler());
     assertThat(outcome.passed()).as(c.toString() + "\n" + outcome).isTrue();

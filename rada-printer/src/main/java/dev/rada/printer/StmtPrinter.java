@@ -61,7 +61,7 @@ final class StmtPrinter {
         line(depth, "} while (" + expr.print(d.condition()) + ");");
       }
       case Stmt.For f -> {
-        final String init = f.init().stream().map(this::inline).collect(Collectors.joining(", "));
+        final String init = forInit(f.init());
         final String update =
             f.update().stream().map(this::inline).collect(Collectors.joining(", "));
         final String condition = f.condition() == null ? "" : expr.print(f.condition());
@@ -83,9 +83,14 @@ final class StmtPrinter {
         line(depth, "}");
       }
       case Stmt.Labeled l -> {
-        line(depth, l.label() + ": {");
-        block(l.body(), depth + 1);
-        line(depth, "}");
+        if (l.body().size() == 1 && isLoop(l.body().get(0))) {
+          line(depth, l.label() + ":");
+          statement(l.body().get(0), depth);
+        } else {
+          line(depth, l.label() + ": {");
+          block(l.body(), depth + 1);
+          line(depth, "}");
+        }
       }
       case Stmt.Break b -> line(depth, b.label() == null ? "break;" : "break " + b.label() + ";");
       case Stmt.Continue c ->
@@ -165,6 +170,38 @@ final class StmtPrinter {
       block(t.finallyBlock(), depth + 1);
     }
     line(depth, "}");
+  }
+
+  private static boolean isLoop(final Stmt s) {
+    return s instanceof Stmt.While
+        || s instanceof Stmt.DoWhile
+        || s instanceof Stmt.For
+        || s instanceof Stmt.ForEach;
+  }
+
+  /** Several declarations of one type share a declaration: {@code int i = 0, j = 10}. */
+  private String forInit(final List<Stmt> init) {
+    final boolean allDeclarations =
+        !init.isEmpty() && init.stream().allMatch(s -> s instanceof Stmt.Declare);
+    if (allDeclarations && init.size() > 1) {
+      final Variable first = ((Stmt.Declare) init.get(0)).variable();
+      final boolean sameType =
+          init.stream().allMatch(s -> ((Stmt.Declare) s).variable().type().equals(first.type()));
+      if (sameType) {
+        return names.name(first.type())
+            + " "
+            + init.stream()
+                .map(
+                    s -> {
+                      final Stmt.Declare d = (Stmt.Declare) s;
+                      return d.init() == null
+                          ? d.variable().name()
+                          : d.variable().name() + " = " + expr.print(d.init());
+                    })
+                .collect(Collectors.joining(", "));
+      }
+    }
+    return init.stream().map(this::inline).collect(Collectors.joining(", "));
   }
 
   private String inline(final Stmt s) {

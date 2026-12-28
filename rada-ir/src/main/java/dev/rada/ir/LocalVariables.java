@@ -18,8 +18,8 @@ final class LocalVariables {
   private final List<Scope> scopes = new ArrayList<>();
   private final Map<String, Variable> interned = new HashMap<>();
   private final Set<String> usedNames = new HashSet<>();
-  private final Map<Integer, Variable> lastBySlot = new HashMap<>();
-  private final Map<String, Variable> fallbackBySlotAndType = new HashMap<>();
+  private final Map<Integer, Variable> webVariables = new HashMap<>();
+  private final int[] webOfInsn;
   private int tempCounter;
 
   private final Variable thisVariable;
@@ -30,7 +30,9 @@ final class LocalVariables {
       final boolean isStatic,
       final MethodTypeDesc descriptor,
       final List<LocalVariable> table,
-      final Map<Label, Integer> labelIndex) {
+      final Map<Label, Integer> labelIndex,
+      final LocalWebs.Result webs) {
+    this.webOfInsn = webs.webOfInsn();
     usedNames.add("this");
     final List<Scope> raw = new ArrayList<>();
     for (final LocalVariable lv : table) {
@@ -46,7 +48,7 @@ final class LocalVariables {
       thisVariable = null;
     } else {
       thisVariable = new Variable("this", owner, true);
-      lastBySlot.put(0, thisVariable);
+      webVariables.put(webs.parameterWebs().get(0), thisVariable);
       slot = 1;
     }
     for (int i = 0; i < descriptor.parameterCount(); i++) {
@@ -56,7 +58,7 @@ final class LocalVariables {
           new Variable(unique(declared != null ? declared : "arg" + i), type, true);
       interned.put(param.name() + ":" + type.descriptorString(), param);
       parameters.add(param);
-      lastBySlot.put(slot, param);
+      webVariables.put(webs.parameterWebs().get(slot), param);
       scopes.add(new Scope(slot, 0, Integer.MAX_VALUE, param));
       slot += Types.isWide(type) ? 2 : 1;
     }
@@ -81,24 +83,23 @@ final class LocalVariables {
     if (fromScope != null) {
       return fromScope;
     }
-    final Variable last = lastBySlot.get(slot);
-    if (last != null && compatible(last.type(), kindType)) {
-      return last;
-    }
-    return fallback(slot, kindType);
+    return webVariable(slot, insnIndex, kindType);
   }
 
   Variable store(final int slot, final int insnIndex, final ClassDesc valueType) {
     final Variable fromScope = find(slot, insnIndex + 1, insnIndex);
     if (fromScope != null) {
-      lastBySlot.put(slot, fromScope);
       return fromScope;
     }
-    final Variable last = lastBySlot.get(slot);
-    final Variable chosen =
-        last != null && compatible(last.type(), valueType) ? last : fallback(slot, valueType);
-    lastBySlot.put(slot, chosen);
-    return chosen;
+    return webVariable(slot, insnIndex, valueType);
+  }
+
+  /** Variable for the web of reads and writes this instruction belongs to. */
+  private Variable webVariable(final int slot, final int insnIndex, final ClassDesc type) {
+    final ClassDesc concrete = type.equals(Types.NULL_TYPE) ? Types.OBJECT : type;
+    final ClassDesc normalized = Types.isIntLike(concrete) ? Types.INT : concrete;
+    return webVariables.computeIfAbsent(
+        webOfInsn[insnIndex], web -> new Variable(unique("local" + slot), normalized, false));
   }
 
   Variable temp(final ClassDesc type) {
@@ -123,24 +124,6 @@ final class LocalVariables {
       }
     }
     return best == null ? null : best.variable();
-  }
-
-  private Variable fallback(final int slot, final ClassDesc type) {
-    final ClassDesc concrete = type.equals(Types.NULL_TYPE) ? Types.OBJECT : type;
-    final ClassDesc normalized = Types.isIntLike(concrete) ? Types.INT : concrete;
-    final String key = slot + ":" + normalized.descriptorString();
-    return fallbackBySlotAndType.computeIfAbsent(
-        key, k -> new Variable(unique("local" + slot), concrete, false));
-  }
-
-  private static boolean compatible(final ClassDesc varType, final ClassDesc valueType) {
-    if (Types.isIntLike(varType) && Types.isIntLike(valueType)) {
-      return true;
-    }
-    if (varType.isPrimitive() || valueType.isPrimitive()) {
-      return varType.equals(valueType);
-    }
-    return true;
   }
 
   private Variable intern(final Variable v) {

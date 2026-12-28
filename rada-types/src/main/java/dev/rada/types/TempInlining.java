@@ -27,7 +27,7 @@ public final class TempInlining {
 
   private static List<Stmt> inlineIn(final List<Stmt> block, final List<Stmt> whole) {
     final List<Stmt> result = new ArrayList<>(block);
-    for (int i = 0; i + 1 < result.size(); i++) {
+    for (int i = result.size() - 2; i >= 0; i--) {
       if (!(result.get(i) instanceof Stmt.Assign a)
           || !(a.target() instanceof Var t)
           || !isTemp(t.variable())) {
@@ -42,14 +42,13 @@ public final class TempInlining {
       if (rewritten != null) {
         result.set(i + 1, rewritten);
         result.remove(i);
-        i--;
       }
     }
     return result;
   }
 
   private static boolean isTemp(final Variable v) {
-    return v.name().startsWith("tmp");
+    return v.name().startsWith("tmp") || v.name().startsWith("stack");
   }
 
   private static int countMentions(final List<Stmt> whole, final Variable v) {
@@ -71,7 +70,8 @@ public final class TempInlining {
     return count.get();
   }
 
-  private static Stmt tryInline(final Stmt next, final Variable v, final Expr value) {
+  /** Returns next with v replaced by value, or null when that could reorder side effects. */
+  public static Stmt tryInline(final Stmt next, final Variable v, final Expr value) {
     final boolean singleEvaluation =
         switch (next) {
           case Stmt.Assign a -> true;

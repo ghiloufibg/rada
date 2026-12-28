@@ -11,8 +11,7 @@ import dev.rada.printer.JavaPrinter;
 import dev.rada.reader.ClassBytes;
 import dev.rada.reader.ClassFiles;
 import dev.rada.structure.Structurer;
-import dev.rada.types.DeclarationPlacement;
-import dev.rada.types.TempInlining;
+import dev.rada.sugar.SugarPipeline;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -106,13 +105,7 @@ public final class Decompiler {
     }
     final List<String> parameterNames = m.body().parameters().stream().map(p -> p.name()).toList();
     try {
-      List<Stmt> statements = Structurer.structure(m.body());
-      statements = TempInlining.apply(statements);
-      final var declared = new ArrayList<>(m.body().parameters());
-      if (m.body().thisVariable() != null) {
-        declared.add(m.body().thisVariable());
-      }
-      statements = DeclarationPlacement.apply(statements, declared);
+      final List<Stmt> statements = SugarPipeline.apply(Structurer.structure(m.body()), m.body());
       return new ClassUnit.MethodSource(m, parameterNames, statements, null);
     } catch (final RuntimeException e) {
       if (options.failFast()) {

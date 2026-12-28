@@ -1,0 +1,179 @@
+public class Fixture {
+    static int sumWhile(int n) {
+        int i = 0;
+        int sum = 0;
+        while (i < n) {
+            sum += i;
+            i++;
+        }
+        return sum;
+    }
+
+    static int sumFor(int n) {
+        int sum = 0;
+        for (int i = 1; i <= n; i++) {
+            sum += i * i;
+        }
+        return sum;
+    }
+
+    static int doWhile(int n) {
+        int count = 0;
+        do {
+            n /= 2;
+            count++;
+        } while (n > 0);
+        return count;
+    }
+
+    static int infinite(int limit) {
+        int i = 0;
+        do {
+            i += 3;
+        } while (i <= limit);
+        return i;
+    }
+
+    static int breakContinue(int n) {
+        int sum = 0;
+        for (int i = 0; i < n; i++) {
+            if (i % 2 != 0) {
+                if (i > 15) {
+                    break;
+                }
+                sum += i;
+                continue;
+            }
+        }
+        return sum;
+    }
+
+    static int nested(int n) {
+        int count = 0;
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < i; j++) {
+                count += j;
+            }
+        }
+        return count;
+    }
+
+    static int labelledBreak(int n) {
+        int found = -1;
+        label1:
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                if (i * j == 12) {
+                    found = i * 100 + j;
+                    break label1;
+                }
+            }
+        }
+        return found;
+    }
+
+    static int labelledContinue(int n) {
+        int count = 0;
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n && j <= i; j++) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    static int whileWithEarlyReturn(int[] values, int target) {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] == target) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    static int arraySum(int[] values) {
+        int total = 0;
+        for (int i = 0; i < values.length; i++) {
+            total += values[i];
+        }
+        return total;
+    }
+
+    static long factorial(int n) {
+        long r = 1L;
+        for (int i = 2; i <= n; i++) {
+            r *= i;
+        }
+        return r;
+    }
+
+    static int collatz(int n) {
+        int steps = 0;
+        while (n != 1) {
+            if (n % 2 != 0) {
+                n = 3 * n + 1;
+            } else {
+                n /= 2;
+            }
+            steps++;
+        }
+        return steps;
+    }
+
+    static int countdown(int n) {
+        int total = 0;
+        for (int i = n; i > 0; i -= 2) {
+            total += i;
+        }
+        return total;
+    }
+
+    static boolean isPrime(int n) {
+        if (n >= 2) {
+            for (int d = 2; d * d <= n; d++) {
+                if (n % d == 0) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    static int whileComplexCondition(int a, int b) {
+        int steps = 0;
+        while (a > 0 && b > 0) {
+            a--;
+            b -= 2;
+            steps++;
+        }
+        return steps;
+    }
+
+    static int forTwoVariables() {
+        int total = 0;
+        for (int i = 0, j = 10; i < j; i++, j--) {
+            total += j - i;
+        }
+        return total;
+    }
+
+    public static String run() {
+        StringBuilder tmp1 = new StringBuilder().append(Fixture.sumWhile(10)).append(',').append(Fixture.sumFor(5)).append(',').append(Fixture.doWhile(100)).append(',').append(Fixture.infinite(10)).append(',').append(Fixture.breakContinue(30)).append(',').append(Fixture.nested(6)).append(',').append(Fixture.labelledBreak(10)).append(',').append(Fixture.labelledContinue(5)).append(',');
+        int[] tmp2 = new int[4];
+        tmp2[0] = 4;
+        tmp2[1] = 8;
+        tmp2[2] = 15;
+        tmp2[3] = 16;
+        StringBuilder tmp3 = tmp1.append(Fixture.whileWithEarlyReturn(tmp2, 15));
+        int[] tmp4 = new int[1];
+        tmp4[0] = 1;
+        StringBuilder tmp5 = tmp3.append(Fixture.whileWithEarlyReturn(tmp4, 9)).append(',');
+        int[] tmp6 = new int[4];
+        tmp6[0] = 1;
+        tmp6[1] = 2;
+        tmp6[2] = 3;
+        tmp6[3] = 4;
+        return tmp5.append(Fixture.arraySum(tmp6)).append(',').append(Fixture.factorial(10)).append(',').append(Fixture.collatz(27)).append(',').append(Fixture.countdown(9)).append(',').append(Fixture.isPrime(97)).append(Fixture.isPrime(91)).append(Fixture.isPrime(1)).append(',').append(Fixture.whileComplexCondition(10, 7)).append(',').append(Fixture.forTwoVariables()).toString();
+    }
+}
