@@ -11,9 +11,13 @@ import dev.rada.ir.Expr.Compare;
 import dev.rada.ir.Expr.Conditional;
 import dev.rada.ir.Expr.FieldGet;
 import dev.rada.ir.Expr.InstanceOf;
+import dev.rada.ir.Expr.Lambda;
+import dev.rada.ir.Expr.LambdaExpr;
 import dev.rada.ir.Expr.Literal;
+import dev.rada.ir.Expr.MethodRef;
 import dev.rada.ir.Expr.New;
 import dev.rada.ir.Expr.NewArray;
+import dev.rada.ir.Expr.RecordMethod;
 import dev.rada.ir.Expr.Unary;
 import dev.rada.ir.Expr.UnaryOp;
 import dev.rada.ir.Expr.Uninit;
@@ -68,6 +72,10 @@ public final class Exprs {
       case Conditional c ->
           mentions(c.condition(), v) || mentions(c.whenTrue(), v) || mentions(c.whenFalse(), v);
       case Compare c -> mentions(c.left(), v) || mentions(c.right(), v);
+      case Lambda l -> l.captured().stream().anyMatch(a -> mentions(a, v));
+      case LambdaExpr l -> Stmts.mentions(l.body(), v);
+      case MethodRef r -> r.receiver() != null && mentions(r.receiver(), v);
+      case RecordMethod r -> false;
     };
   }
 
@@ -111,8 +119,37 @@ public final class Exprs {
                   c.type());
           case Compare c ->
               new Compare(transform(c.left(), f), transform(c.right(), f), c.nanGreater());
+          case Lambda l ->
+              new Lambda(
+                  l.type(),
+                  l.samName(),
+                  l.samDescriptor(),
+                  l.implementation(),
+                  transformAll(l.captured(), f));
+          case LambdaExpr l -> l;
+          case MethodRef r ->
+              new MethodRef(
+                  r.type(),
+                  r.receiver() == null ? null : transform(r.receiver(), f),
+                  r.owner(),
+                  r.name());
+          case RecordMethod r -> r;
         };
     return f.apply(rebuilt);
+  }
+
+  /**
+   * Joins operands as Java's string concatenation does. The result must be a string from the start,
+   * so an empty string is placed first when the leading operand is not already one.
+   */
+  public static Expr concatenate(final List<Expr> operands) {
+    final boolean startsWithString =
+        operands.size() > 1 && operands.get(0).type().equals(Types.STRING);
+    Expr result = startsWithString ? operands.get(0) : new Literal("", Types.STRING);
+    for (int i = startsWithString ? 1 : 0; i < operands.size(); i++) {
+      result = new Binary(BinaryOp.ADD, result, operands.get(i), Types.STRING);
+    }
+    return result;
   }
 
   public static List<Expr> transformAll(final List<Expr> list, final UnaryOperator<Expr> f) {

@@ -35,7 +35,9 @@ final class StmtPrinter {
   }
 
   private void line(final int depth, final String text) {
-    out.append(INDENT.repeat(depth)).append(text).append('\n');
+    out.append(INDENT.repeat(depth))
+        .append(text.replace("\n", "\n" + INDENT.repeat(depth)))
+        .append('\n');
   }
 
   void statement(final Stmt s, final int depth) {
@@ -46,6 +48,13 @@ final class StmtPrinter {
       case Stmt.Return r ->
           line(depth, r.value() == null ? "return;" : "return " + expr.print(r.value()) + ";");
       case Stmt.Throw t -> line(depth, "throw " + expr.print(t.value()) + ";");
+      case Stmt.Assert a ->
+          line(
+              depth,
+              "assert "
+                  + expr.print(a.condition())
+                  + (a.message() == null ? "" : " : " + expr.print(a.message()))
+                  + ";");
       case Stmt.MonitorEnter m -> line(depth, "// monitorenter " + expr.print(m.lock()));
       case Stmt.MonitorExit m -> line(depth, "// monitorexit " + expr.print(m.lock()));
       case Stmt.Comment c -> line(depth, "// " + c.text());

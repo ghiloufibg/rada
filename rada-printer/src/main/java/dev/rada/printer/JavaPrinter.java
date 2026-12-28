@@ -220,7 +220,20 @@ public final class JavaPrinter {
           isConstructor
               ? withoutImplicitSuper(body)
               : isStaticInit ? unqualifiedStaticTargets(body, unit.ir().type()) : body;
-      new StmtPrinter(exprPrinter, names, sb).block(printable, depth + 1);
+      final StringBuilder bodyText = new StringBuilder();
+      try {
+        new StmtPrinter(exprPrinter, names, bodyText).block(printable, depth + 1);
+        sb.append(bodyText);
+      } catch (final RuntimeException e) {
+        sb.append(indent)
+            .append(INDENT)
+            .append("// Rada: could not print this method: ")
+            .append(String.valueOf(e.getMessage()).replace('\n', ' '))
+            .append('\n');
+        sb.append(indent)
+            .append(INDENT)
+            .append("throw new UnsupportedOperationException(\"decompilation failed\");\n");
+      }
     }
     sb.append(indent).append("}\n");
     return sb.toString();

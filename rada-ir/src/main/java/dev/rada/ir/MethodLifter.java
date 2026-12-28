@@ -31,6 +31,7 @@ import java.lang.classfile.instruction.ConvertInstruction;
 import java.lang.classfile.instruction.ExceptionCatch;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.IncrementInstruction;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LabelTarget;
 import java.lang.classfile.instruction.LoadInstruction;
@@ -273,6 +274,8 @@ public final class MethodLifter {
         stack.add(constant(c));
       } else if (insn instanceof FieldInstruction f) {
         field(f);
+      } else if (insn instanceof InvokeDynamicInstruction dynamic) {
+        invokeDynamic(dynamic);
       } else if (insn instanceof InvokeInstruction inv) {
         invoke(inv);
       } else if (insn instanceof NewObjectInstruction n) {
@@ -489,6 +492,101 @@ public final class MethodLifter {
         }
         default -> throw new RadaException("Unsupported field instruction " + f.opcode());
       }
+    }
+
+    private void invokeDynamic(final InvokeDynamicInstruction instruction) {
+      final var entry = instruction.invokedynamic();
+      final MethodTypeDesc type = entry.typeSymbol();
+      final var bootstrap = entry.bootstrap();
+      final var bootstrapHandle = bootstrap.bootstrapMethod().asSymbol();
+      final String factory = bootstrapHandle.owner().descriptorString();
+      final String method = bootstrapHandle.methodName();
+      final List<Expr> args = new ArrayList<>();
+      for (int i = type.parameterCount() - 1; i >= 0; i--) {
+        args.add(0, Exprs.coerce(pop(), type.parameterType(i), true));
+      }
+      if (factory.equals("Ljava/lang/invoke/StringConcatFactory;")) {
+        stack.add(concatenation(method, bootstrap.arguments(), args));
+      } else if (factory.equals("Ljava/lang/invoke/LambdaMetafactory;")) {
+        stack.add(lambda(entry.name().stringValue(), type, bootstrap.arguments(), args));
+      } else if (factory.equals("Ljava/lang/runtime/ObjectMethods;")) {
+        stack.add(new Expr.RecordMethod(entry.name().stringValue(), type.returnType()));
+      } else {
+        throw new RadaException("Unsupported invokedynamic bootstrap " + factory + "." + method);
+      }
+    }
+
+    /** Both factories join their arguments as strings; recipe markers say where each goes. */
+    private Expr concatenation(
+        final String method,
+        final List<? extends java.lang.classfile.constantpool.LoadableConstantEntry> bootstrapArgs,
+        final List<Expr> args) {
+      final List<Expr> operands = new ArrayList<>();
+      if (method.equals("makeConcat")) {
+        operands.addAll(args);
+      } else {
+        final String recipe = (String) bootstrapArgs.get(0).constantValue();
+        final StringBuilder literal = new StringBuilder();
+        int nextArgument = 0;
+        int nextConstant = 1;
+        for (int i = 0; i < recipe.length(); i++) {
+          final char c = recipe.charAt(i);
+          if (c == '\u0001' || c == '\u0002') {
+            if (literal.length() > 0) {
+              operands.add(new Literal(literal.toString(), Types.STRING));
+              literal.setLength(0);
+            }
+            if (c == '\u0001') {
+              operands.add(args.get(nextArgument++));
+            } else {
+              operands.add(constantOperand(bootstrapArgs.get(nextConstant++).constantValue()));
+            }
+          } else {
+            literal.append(c);
+          }
+        }
+        if (literal.length() > 0) {
+          operands.add(new Literal(literal.toString(), Types.STRING));
+        }
+      }
+      return Exprs.concatenate(operands);
+    }
+
+    private Expr constantOperand(final Object value) {
+      return switch (value) {
+        case String s -> new Literal(s, Types.STRING);
+        case Integer i -> new Literal(i, Types.INT);
+        case Long l -> new Literal(l, Types.LONG);
+        case Float f -> new Literal(f, Types.FLOAT);
+        case Double d -> new Literal(d, Types.DOUBLE);
+        default -> throw new RadaException("Unsupported concatenation constant " + value);
+      };
+    }
+
+    private Expr lambda(
+        final String samName,
+        final MethodTypeDesc type,
+        final List<? extends java.lang.classfile.constantpool.LoadableConstantEntry> bootstrapArgs,
+        final List<Expr> captured) {
+      final MethodTypeDesc samDescriptor = (MethodTypeDesc) bootstrapArgs.get(0).constantValue();
+      final var implementation =
+          (java.lang.constant.DirectMethodHandleDesc) bootstrapArgs.get(1).constantValue();
+      final Handle.Kind kind =
+          switch (implementation.kind()) {
+            case STATIC, INTERFACE_STATIC -> Handle.Kind.STATIC;
+            case VIRTUAL, INTERFACE_VIRTUAL -> Handle.Kind.VIRTUAL;
+            case SPECIAL, INTERFACE_SPECIAL -> Handle.Kind.SPECIAL;
+            case CONSTRUCTOR -> Handle.Kind.CONSTRUCTOR;
+            default -> throw new RadaException("Unsupported method handle " + implementation);
+          };
+      final Handle handle =
+          new Handle(
+              kind,
+              implementation.owner(),
+              implementation.methodName(),
+              MethodTypeDesc.ofDescriptor(implementation.lookupDescriptor()),
+              implementation.isOwnerInterface());
+      return new Expr.Lambda(type.returnType(), samName, samDescriptor, handle, captured);
     }
 
     private void invoke(final InvokeInstruction inv) {

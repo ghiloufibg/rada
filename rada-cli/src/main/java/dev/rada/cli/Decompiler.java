@@ -93,7 +93,7 @@ public final class Decompiler {
     final String simple =
         nestedNames.getOrDefault(
             internalName, internalName.substring(internalName.lastIndexOf('/') + 1));
-    return new ClassUnit(ir, simple, flags, methods, nested);
+    return new ClassUnit(ir, simple, flags, LambdaInlining.apply(ir, methods), nested);
   }
 
   private ClassUnit.MethodSource methodSource(final ClassIr owner, final ClassIr.MethodIr m) {

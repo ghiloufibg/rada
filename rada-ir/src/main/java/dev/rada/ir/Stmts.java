@@ -17,6 +17,8 @@ public final class Stmts {
       case Stmt.ExprStmt e -> List.of(e.expr());
       case Stmt.Return r -> r.value() == null ? List.of() : List.of(r.value());
       case Stmt.Throw t -> List.of(t.value());
+      case Stmt.Assert a ->
+          a.message() == null ? List.of(a.condition()) : List.of(a.condition(), a.message());
       case Stmt.MonitorEnter m -> List.of(m.lock());
       case Stmt.MonitorExit m -> List.of(m.lock());
       case Stmt.Comment c -> List.of();
@@ -98,6 +100,9 @@ public final class Stmts {
       case Stmt.ExprStmt e -> new Stmt.ExprStmt(f.apply(e.expr()));
       case Stmt.Return r -> new Stmt.Return(r.value() == null ? null : f.apply(r.value()));
       case Stmt.Throw t -> new Stmt.Throw(f.apply(t.value()));
+      case Stmt.Assert a ->
+          new Stmt.Assert(
+              f.apply(a.condition()), a.message() == null ? null : f.apply(a.message()));
       case Stmt.MonitorEnter m -> new Stmt.MonitorEnter(f.apply(m.lock()));
       case Stmt.MonitorExit m -> new Stmt.MonitorExit(f.apply(m.lock()));
       case Stmt.If i -> new Stmt.If(f.apply(i.condition()), i.thenBranch(), i.elseBranch());

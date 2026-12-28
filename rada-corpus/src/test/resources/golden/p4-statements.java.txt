@@ -1,0 +1,86 @@
+public class Fixture {
+    static int sumArray(int[] values) {
+        int sum = 0;
+        for (int v : values) {
+            sum += v;
+        }
+        return sum;
+    }
+
+    static String joinArray(String[] words) {
+        StringBuilder sb = new StringBuilder();
+        for (String w : words) {
+            sb.append(w).append(';');
+        }
+        return sb.toString();
+    }
+
+    static int nestedForEach(int[][] matrix) {
+        int total = 0;
+        for (int[] row : matrix) {
+            for (int cell : row) {
+                total += cell * 2;
+            }
+        }
+        return total;
+    }
+
+    static int forEachWithBreak(int[] values, int stop) {
+        int count = 0;
+        for (int v : values) {
+            if (v == stop) {
+                break;
+            }
+            if (v >= 0) {
+                count += v;
+            }
+        }
+        return count;
+    }
+
+    static long forEachLongs(long[] values) {
+        long product = 1L;
+        for (long v : values) {
+            product *= v;
+        }
+        return product;
+    }
+
+    static int checked(int x) {
+        assert x > 0 : "must be positive";
+        return x * 2;
+    }
+
+    static int checkedWithoutMessage(int x) {
+        assert x != 3;
+        return x;
+    }
+
+    static int checkedCompound(int a, int b) {
+        assert a > 0 && b > 0 : a;
+        return a + b;
+    }
+
+    static int boxing(int x) {
+        Integer boxed = x;
+        int back = boxed + 1;
+        Integer sum = back + boxed;
+        Long wide = 5L;
+        Double d = 2.5;
+        Character c = 'z';
+        Boolean flag = x > 0;
+        return sum + (int) wide.longValue() + d.intValue() + c + (!flag ? 0 : 1);
+    }
+
+    static boolean boxedEquality(Integer a, Integer b) {
+        return a.intValue() == b.intValue();
+    }
+
+    static int unboxInArithmetic(Integer a, Integer b) {
+        return a * b - a;
+    }
+
+    public static String run() {
+        return "" + Fixture.sumArray(new int[] {1, 2, 3, 4}) + '|' + Fixture.joinArray(new String[] {"a", "b", "c"}) + '|' + Fixture.nestedForEach(new int[][] {new int[] {1, 2}, new int[] {3}, new int[0]}) + '|' + Fixture.forEachWithBreak(new int[] {5, -1, 6, 9, 7}, 9) + '|' + Fixture.forEachLongs(new long[] {2L, 3L, 4L}) + '|' + Fixture.checked(4) + '|' + Fixture.checkedWithoutMessage(5) + '|' + Fixture.checkedCompound(2, 3) + '|' + Fixture.boxing(6) + '|' + Fixture.boxedEquality(Integer.valueOf(1000), Integer.valueOf(1000)) + '|' + Fixture.unboxInArithmetic(Integer.valueOf(6), Integer.valueOf(7));
+    }
+}

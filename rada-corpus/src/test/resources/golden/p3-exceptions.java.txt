@@ -164,10 +164,7 @@ public class Fixture {
             r.use(failUse);
         } catch (RuntimeException e) {
             log.append("caught:").append(e.getMessage());
-            Throwable[] local42 = e.getSuppressed();
-            int local52 = local42.length;
-            for (int local6 = 0; local6 < local52; local6++) {
-                Throwable s = local42[local6];
+            for (Throwable s : e.getSuppressed()) {
                 log.append("+suppressed:").append(s.getMessage());
             }
         }
@@ -212,13 +209,13 @@ public class Fixture {
         try {
             Fixture.synchronizedThrows(true);
         } catch (IllegalStateException e) {
-            return new StringBuilder().append("caught:").append(e.getMessage()).append(":").append(Thread.holdsLock(Fixture.LOCK)).toString();
+            return "caught:" + e.getMessage() + ":" + Thread.holdsLock(Fixture.LOCK);
         }
         return "none";
     }
 
     public static String run() {
-        return new StringBuilder().append(Fixture.parse("42")).append(Fixture.parse("x")).append('|').append(Fixture.catchAndContinue("7")).append(Fixture.catchAndContinue("q")).append('|').append(Fixture.multiCatch(0)).append(Fixture.multiCatch(1)).append(Fixture.multiCatch(2)).append(Fixture.multiCatch(3)).append('|').append(Fixture.nestedTry(0)).append(',').append(Fixture.nestedTry(1)).append(',').append(Fixture.nestedTry(2)).append('|').append(Fixture.finallyNormal(new StringBuilder())).append('|').append(Fixture.finallyThrows(new StringBuilder())).append('|').append(Fixture.finallyReturn(new StringBuilder(), true)).append(Fixture.finallyReturn(new StringBuilder(), false)).append('|').append(Fixture.catchFinally("5")).append(',').append(Fixture.catchFinally("z")).append('|').append(Fixture.finallyInLoop(8)).append('|').append(Fixture.overridingReturn()).append('|').append(Fixture.rethrow(0)).append(',').append(Fixture.rethrow(1)).append('|').append(Fixture.tryWithResources(false, false)).append(',').append(Fixture.tryWithResources(true, false)).append(',').append(Fixture.tryWithResources(true, true)).append(',').append(Fixture.tryWithResources(false, true)).append('|').append(Fixture.twoResources(false)).append(',').append(Fixture.twoResources(true)).append('|').append(Fixture.returnFromResource(new StringBuilder())).append('|').append(Fixture.synchronizedBlock(3)).append(Fixture.synchronizedBlock(4)).append('|').append(Fixture.synchronizedCaught()).toString();
+        return "" + Fixture.parse("42") + Fixture.parse("x") + '|' + Fixture.catchAndContinue("7") + Fixture.catchAndContinue("q") + '|' + Fixture.multiCatch(0) + Fixture.multiCatch(1) + Fixture.multiCatch(2) + Fixture.multiCatch(3) + '|' + Fixture.nestedTry(0) + ',' + Fixture.nestedTry(1) + ',' + Fixture.nestedTry(2) + '|' + Fixture.finallyNormal(new StringBuilder()) + '|' + Fixture.finallyThrows(new StringBuilder()) + '|' + Fixture.finallyReturn(new StringBuilder(), true) + Fixture.finallyReturn(new StringBuilder(), false) + '|' + Fixture.catchFinally("5") + ',' + Fixture.catchFinally("z") + '|' + Fixture.finallyInLoop(8) + '|' + Fixture.overridingReturn() + '|' + Fixture.rethrow(0) + ',' + Fixture.rethrow(1) + '|' + Fixture.tryWithResources(false, false) + ',' + Fixture.tryWithResources(true, false) + ',' + Fixture.tryWithResources(true, true) + ',' + Fixture.tryWithResources(false, true) + '|' + Fixture.twoResources(false) + ',' + Fixture.twoResources(true) + '|' + Fixture.returnFromResource(new StringBuilder()) + '|' + Fixture.synchronizedBlock(3) + Fixture.synchronizedBlock(4) + '|' + Fixture.synchronizedCaught();
     }
 
     static {

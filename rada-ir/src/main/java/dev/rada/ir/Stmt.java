@@ -14,6 +14,9 @@ public sealed interface Stmt {
   /** value is null for void methods. */
   record Return(Expr value) implements Stmt {}
 
+  /** message is null when the assertion has none. */
+  record Assert(Expr condition, Expr message) implements Stmt {}
+
   record Throw(Expr value) implements Stmt {}
 
   record MonitorEnter(Expr lock) implements Stmt {}

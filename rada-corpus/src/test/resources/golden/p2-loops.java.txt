@@ -158,21 +158,6 @@ public class Fixture {
     }
 
     public static String run() {
-        StringBuilder tmp1 = new StringBuilder().append(Fixture.sumWhile(10)).append(',').append(Fixture.sumFor(5)).append(',').append(Fixture.doWhile(100)).append(',').append(Fixture.infinite(10)).append(',').append(Fixture.breakContinue(30)).append(',').append(Fixture.nested(6)).append(',').append(Fixture.labelledBreak(10)).append(',').append(Fixture.labelledContinue(5)).append(',');
-        int[] tmp2 = new int[4];
-        tmp2[0] = 4;
-        tmp2[1] = 8;
-        tmp2[2] = 15;
-        tmp2[3] = 16;
-        StringBuilder tmp3 = tmp1.append(Fixture.whileWithEarlyReturn(tmp2, 15));
-        int[] tmp4 = new int[1];
-        tmp4[0] = 1;
-        StringBuilder tmp5 = tmp3.append(Fixture.whileWithEarlyReturn(tmp4, 9)).append(',');
-        int[] tmp6 = new int[4];
-        tmp6[0] = 1;
-        tmp6[1] = 2;
-        tmp6[2] = 3;
-        tmp6[3] = 4;
-        return tmp5.append(Fixture.arraySum(tmp6)).append(',').append(Fixture.factorial(10)).append(',').append(Fixture.collatz(27)).append(',').append(Fixture.countdown(9)).append(',').append(Fixture.isPrime(97)).append(Fixture.isPrime(91)).append(Fixture.isPrime(1)).append(',').append(Fixture.whileComplexCondition(10, 7)).append(',').append(Fixture.forTwoVariables()).toString();
+        return "" + Fixture.sumWhile(10) + ',' + Fixture.sumFor(5) + ',' + Fixture.doWhile(100) + ',' + Fixture.infinite(10) + ',' + Fixture.breakContinue(30) + ',' + Fixture.nested(6) + ',' + Fixture.labelledBreak(10) + ',' + Fixture.labelledContinue(5) + ',' + Fixture.whileWithEarlyReturn(new int[] {4, 8, 15, 16}, 15) + Fixture.whileWithEarlyReturn(new int[] {1}, 9) + ',' + Fixture.arraySum(new int[] {1, 2, 3, 4}) + ',' + Fixture.factorial(10) + ',' + Fixture.collatz(27) + ',' + Fixture.countdown(9) + ',' + Fixture.isPrime(97) + Fixture.isPrime(91) + Fixture.isPrime(1) + ',' + Fixture.whileComplexCondition(10, 7) + ',' + Fixture.forTwoVariables();
     }
 }

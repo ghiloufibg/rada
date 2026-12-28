@@ -1,0 +1,64 @@
+public class Fixture {
+    static String simple(String a, int b) {
+        return "a=" + a + ", b=" + b;
+    }
+
+    static String chars(char c, int i) {
+        return "c" + c + i + "x1.52.5truenull7";
+    }
+
+    static String leadingNumbers(int a, int b) {
+        return "" + (a + b) + "|" + a + b;
+    }
+
+    static String leadingChar(char c, int i) {
+        return "" + c + i;
+    }
+
+    static String compound(int n) {
+        String s = "";
+        for (int i = 0; i < n; i++) {
+            s += i;
+            s += ",";
+        }
+        return s;
+    }
+
+    static String nested(String a, String b) {
+        return "(" + a + b + ")" + String.valueOf(a != null ? Integer.valueOf(a.length()) : "null");
+    }
+
+    static String withObjects(Object o, StringBuilder sb, long l, double d) {
+        return "o=" + String.valueOf(o) + " sb=" + String.valueOf(sb) + " l=" + l + " d=" + d;
+    }
+
+    static String single(Object o) {
+        return "" + String.valueOf(o);
+    }
+
+    static String arithmeticInside(int a, int b) {
+        return "sum=" + (a + b) + " product=" + a * b;
+    }
+
+    static String inLoopCondition(String[] parts) {
+        String result = "";
+        for (String p : parts) {
+            result = result + "[" + p + "]";
+        }
+        return result;
+    }
+
+    static String escapes() {
+        return "tab\tquote\"back\\slashunicode\u00e9line\n";
+    }
+
+    static String stringBuilderUse(int n) {
+        StringBuilder sb = new StringBuilder("start");
+        sb.append(n).append("end");
+        return sb.toString();
+    }
+
+    public static String run() {
+        return Fixture.simple("x", 4) + '|' + Fixture.chars('q', 9) + '|' + Fixture.leadingNumbers(1, 2) + '|' + Fixture.leadingChar('c', 5) + '|' + Fixture.compound(4) + '|' + Fixture.nested("ab", "cd") + Fixture.nested(null, "z") + '|' + Fixture.withObjects(null, new StringBuilder("sb"), 12345678901L, 0.5) + '|' + Fixture.single(null) + Fixture.single("s") + '|' + Fixture.arithmeticInside(3, 4) + '|' + Fixture.inLoopCondition(new String[] {"a", "b"}) + '|' + Fixture.escapes() + '|' + Fixture.stringBuilderUse(7);
+    }
+}

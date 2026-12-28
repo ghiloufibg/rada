@@ -161,4 +161,34 @@ public sealed interface Expr {
       return Types.INT;
     }
   }
+
+  /**
+   * A lambda or method reference as javac left it: an invokedynamic that captures values and
+   * targets an implementation method. It is replaced by {@link LambdaExpr} or {@link MethodRef}
+   * once all methods of the class are known.
+   */
+  record Lambda(
+      ClassDesc type,
+      String samName,
+      MethodTypeDesc samDescriptor,
+      Handle implementation,
+      List<Expr> captured)
+      implements Expr {
+    public Lambda {
+      captured = List.copyOf(captured);
+    }
+  }
+
+  record LambdaExpr(ClassDesc type, List<Variable> parameters, List<Stmt> body) implements Expr {
+    public LambdaExpr {
+      parameters = List.copyOf(parameters);
+      body = List.copyOf(body);
+    }
+  }
+
+  /** receiver is null for static and unbound references and for constructors. */
+  record MethodRef(ClassDesc type, Expr receiver, ClassDesc owner, String name) implements Expr {}
+
+  /** The compiler-generated record method ({@code toString}, {@code hashCode}, {@code equals}). */
+  record RecordMethod(String name, ClassDesc type) implements Expr {}
 }

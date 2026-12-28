@@ -18,6 +18,7 @@ import dev.rada.ir.Expr.NewArray;
 import dev.rada.ir.Expr.Unary;
 import dev.rada.ir.Expr.Uninit;
 import dev.rada.ir.Expr.Var;
+import dev.rada.ir.Stmt;
 import java.lang.constant.ClassDesc;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -48,6 +49,7 @@ final class ExprPrinter {
     return switch (e) {
       case Binary b -> b.op().precedence;
       case Conditional c -> TERNARY;
+      case Expr.LambdaExpr l -> 1;
       case InstanceOf i -> RELATIONAL;
       case Unary u -> UNARY;
       case Cast c -> UNARY;
@@ -62,6 +64,13 @@ final class ExprPrinter {
       case Var v -> v.variable().name();
       case Uninit u -> throw new RadaPrintException("Uninitialized object leaked into output");
       case Compare c -> throw new RadaPrintException("Unconsumed comparison leaked into output");
+      case Expr.Lambda l -> throw new RadaPrintException("Unresolved lambda leaked into output");
+      case Expr.LambdaExpr l -> lambda(l);
+      case Expr.MethodRef r ->
+          (r.receiver() == null ? names.name(r.owner()) : print(r.receiver(), PRIMARY))
+              + "::"
+              + (r.name().equals("<init>") ? "new" : r.name());
+      case Expr.RecordMethod r -> throw new RadaPrintException("Record method leaked into output");
       case Binary b -> {
         final int p = b.op().precedence;
         yield print(b.left(), p) + " " + b.op().symbol + " " + print(b.right(), p + 1);
@@ -93,6 +102,23 @@ final class ExprPrinter {
               + " : "
               + print(c.whenFalse(), TERNARY);
     };
+  }
+
+  private String lambda(final Expr.LambdaExpr l) {
+    final List<String> names =
+        l.parameters().stream().map(p -> p.name()).collect(Collectors.toList());
+    final String parameters =
+        names.size() == 1 ? names.get(0) : "(" + String.join(", ", names) + ")";
+    final List<Stmt> body = l.body();
+    if (body.size() == 1 && body.get(0) instanceof Stmt.Return r && r.value() != null) {
+      return parameters + " -> " + print(r.value());
+    }
+    if (body.size() == 1 && body.get(0) instanceof Stmt.ExprStmt e) {
+      return parameters + " -> " + print(e.expr());
+    }
+    final StringBuilder text = new StringBuilder();
+    new StmtPrinter(this, this.names, text).block(body, 1);
+    return parameters + " -> {\n" + text + "}";
   }
 
   private String call(final Call c) {

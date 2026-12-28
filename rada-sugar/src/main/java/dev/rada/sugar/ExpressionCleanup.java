@@ -35,7 +35,9 @@ public final class ExpressionCleanup {
 
   private static Expr simplify(final Expr e) {
     if (e instanceof Binary b) {
-      if (b.op() == BinaryOp.ADD && isNegativeConstant(b.right())) {
+      if (b.op() == BinaryOp.ADD
+          && !b.type().equals(Types.STRING)
+          && isNegativeConstant(b.right())) {
         return new Binary(BinaryOp.SUB, b.left(), negated((Literal) b.right()), b.type());
       }
       if (arithmetic(b.op())) {

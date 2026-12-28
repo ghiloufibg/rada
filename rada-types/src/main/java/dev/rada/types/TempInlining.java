@@ -74,6 +74,9 @@ public final class TempInlining {
 
   /** Returns next with v replaced by value, or null when that could reorder side effects. */
   public static Stmt tryInline(final Stmt next, final Variable v, final Expr value) {
+    if (needsTargetType(value)) {
+      return null;
+    }
     final boolean singleEvaluation =
         switch (next) {
           case Stmt.Assign a -> true;
@@ -90,7 +93,20 @@ public final class TempInlining {
     }
     final List<Expr> evaluated = new ArrayList<>();
     if (next instanceof Stmt.Assign a) {
-      evaluated.add(a.target());
+      // Storing evaluates the operands of the target (array and index, or the object), but reads
+      // nothing from it, so only those operands count as evaluated before the value.
+      switch (a.target()) {
+        case Expr.ArrayGet get -> {
+          evaluated.add(get.array());
+          evaluated.add(get.index());
+        }
+        case Expr.FieldGet field -> {
+          if (field.target() != null) {
+            evaluated.add(field.target());
+          }
+        }
+        default -> {}
+      }
       evaluated.add(a.value());
     } else {
       evaluated.addAll(Stmts.expressions(next));
@@ -99,6 +115,16 @@ public final class TempInlining {
       return null;
     }
     return Stmts.mapExpressions(next, e -> replace(e, v, value));
+  }
+
+  /**
+   * A lambda or method reference has no type of its own; it takes one from the variable it is
+   * assigned to.
+   */
+  private static boolean needsTargetType(final Expr value) {
+    return value instanceof Expr.Lambda
+        || value instanceof Expr.LambdaExpr
+        || value instanceof Expr.MethodRef;
   }
 
   /** Walks expressions in evaluation order; everything evaluated before the use must be pure. */

@@ -22,7 +22,7 @@ public class Fixture {
         boolean neither = !either;
         boolean both = lt && eq;
         boolean xor = lt ^ eq;
-        return new StringBuilder().append(lt).append(eq).append(either).append(neither).append(both).append(xor).toString();
+        return "" + lt + eq + either + neither + both + xor;
     }
 
     static boolean flagLoop(int[] values) {
@@ -110,13 +110,6 @@ public class Fixture {
     }
 
     public static String run() {
-        StringBuilder tmp1 = new StringBuilder().append(Fixture.slotReuse(5)).append('|').append(Fixture.booleans(1, 2)).append(Fixture.booleans(2, 2)).append(Fixture.booleans(3, 2)).append('|');
-        int[] tmp2 = new int[2];
-        tmp2[0] = 1;
-        tmp2[1] = 7;
-        StringBuilder tmp3 = tmp1.append(Fixture.flagLoop(tmp2));
-        int[] tmp4 = new int[1];
-        tmp4[0] = 1;
-        return tmp3.append(Fixture.flagLoop(tmp4)).append('|').append(Fixture.booleanToInt(true)).append(Fixture.booleanToInt(false)).append(Fixture.intToBoolean(0)).append(Fixture.intToBoolean(5)).append('|').append(Fixture.charLoop()).append('|').append((int) Fixture.shorts((short) 100, (short) 200)).append('|').append((int) Fixture.bytes((byte) 20)).append('|').append(Fixture.conditionInCondition(3, 20)).append(Fixture.conditionInCondition(3, 2)).append('|').append(Fixture.booleanArgument(4)).append(Fixture.booleanArgument(9)).append('|').append(Fixture.nullable(null)).append(Fixture.nullable("x")).append('|').append(Fixture.mixedTypes(3, 4L, 2.5f, 8.0)).append('|').append(Fixture.shadowingScopes(5)).append('|').append(Fixture.reassignedParameter(3)).append(Fixture.reassignedParameter(9)).toString();
+        return Fixture.slotReuse(5) + '|' + Fixture.booleans(1, 2) + Fixture.booleans(2, 2) + Fixture.booleans(3, 2) + '|' + Fixture.flagLoop(new int[] {1, 7}) + Fixture.flagLoop(new int[] {1}) + '|' + Fixture.booleanToInt(true) + Fixture.booleanToInt(false) + Fixture.intToBoolean(0) + Fixture.intToBoolean(5) + '|' + Fixture.charLoop() + '|' + (int) Fixture.shorts((short) 100, (short) 200) + '|' + (int) Fixture.bytes((byte) 20) + '|' + Fixture.conditionInCondition(3, 20) + Fixture.conditionInCondition(3, 2) + '|' + Fixture.booleanArgument(4) + Fixture.booleanArgument(9) + '|' + Fixture.nullable(null) + Fixture.nullable("x") + '|' + Fixture.mixedTypes(3, 4L, 2.5f, 8.0) + '|' + Fixture.shadowingScopes(5) + '|' + Fixture.reassignedParameter(3) + Fixture.reassignedParameter(9);
     }
 }

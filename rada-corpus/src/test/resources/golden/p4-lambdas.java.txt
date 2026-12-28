@@ -1,0 +1,135 @@
+import java.util.function.IntBinaryOperator;
+import java.util.function.IntPredicate;
+import java.util.function.IntSupplier;
+import java.util.function.IntUnaryOperator;
+
+public class Fixture {
+    private int base;
+
+    private static int counter;
+
+    public Fixture() {
+        this.base = 100;
+    }
+
+    static int twice(Fixture.Op op, int x) {
+        return op.apply(x, x);
+    }
+
+    static int plain() {
+        Fixture.Op add = (a, b) -> a + b;
+        return Fixture.twice(add, 4);
+    }
+
+    static int capturing(int k) {
+        Fixture.Op scaled = (a, b) -> (a + b) * k;
+        return Fixture.twice(scaled, 3);
+    }
+
+    int usesThis(int x) {
+        IntUnaryOperator f = v -> v + this.base + x;
+        return f.applyAsInt(1);
+    }
+
+    static int blockBody(int n) {
+        IntUnaryOperator f = v -> {
+            int r = 0;
+            for (int i = 0; i < v; i++) {
+                r += i;
+            }
+            return r + n;
+        };
+        return f.applyAsInt(5);
+    }
+
+    static int methodRefStatic() {
+        IntBinaryOperator op = Integer::sum;
+        return op.applyAsInt(2, 3);
+    }
+
+    static int helper(int a, int b) {
+        return a * 10 + b;
+    }
+
+    static int methodRefOwn() {
+        Fixture.Op op = Fixture::helper;
+        return op.apply(4, 2);
+    }
+
+    static int unboundRef(String s) {
+        Fixture.Len len = String::length;
+        return len.length(s);
+    }
+
+    int instanceMethod(int a, int b) {
+        return a - b + this.base;
+    }
+
+    int boundRef() {
+        Fixture.Op op = this::instanceMethod;
+        return op.apply(9, 4);
+    }
+
+    static String constructorRef() {
+        Fixture.Maker m = StringBuilder::new;
+        return m.make().append("ok").toString();
+    }
+
+    static int nested(int base) {
+        Fixture.Adder adder = amount -> v -> v + amount + base;
+        return adder.by(3).applyAsInt(10);
+    }
+
+    static int voidLambda() {
+        Fixture.Action a = () -> {
+            Fixture.counter += 5;
+        };
+        a.run();
+        a.run();
+        return Fixture.counter;
+    }
+
+    static boolean predicate(int x) {
+        IntPredicate even = v -> v % 2 == 0;
+        return even.test(x);
+    }
+
+    static int supplier(int x) {
+        IntSupplier s = () -> x * x;
+        return s.getAsInt();
+    }
+
+    static int shadowedNames(int a) {
+        int b = 2;
+        IntUnaryOperator f = c -> {
+            int d = c + b;
+            return d * a;
+        };
+        return f.applyAsInt(3);
+    }
+
+    public static String run() {
+        Fixture f = new Fixture();
+        return "" + Fixture.plain() + '|' + Fixture.capturing(5) + '|' + f.usesThis(7) + '|' + Fixture.blockBody(1) + '|' + Fixture.methodRefStatic() + '|' + Fixture.methodRefOwn() + '|' + Fixture.unboundRef("abcd") + '|' + f.boundRef() + '|' + Fixture.constructorRef() + '|' + Fixture.nested(100) + '|' + Fixture.voidLambda() + '|' + Fixture.predicate(4) + Fixture.predicate(5) + '|' + Fixture.supplier(6) + '|' + Fixture.shadowedNames(4);
+    }
+
+    interface Op {
+        int apply(int arg0, int arg1);
+    }
+
+    interface Len {
+        int length(String arg0);
+    }
+
+    interface Maker {
+        StringBuilder make();
+    }
+
+    interface Adder {
+        IntUnaryOperator by(int arg0);
+    }
+
+    interface Action {
+        void run();
+    }
+}
