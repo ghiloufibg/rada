@@ -28,17 +28,25 @@ public final class TempInlining {
   private static List<Stmt> inlineIn(final List<Stmt> block, final List<Stmt> whole) {
     final List<Stmt> result = new ArrayList<>(block);
     for (int i = result.size() - 2; i >= 0; i--) {
-      if (!(result.get(i) instanceof Stmt.Assign a)
-          || !(a.target() instanceof Var t)
-          || !isTemp(t.variable())) {
+      final Variable v;
+      final Expr value;
+      if (result.get(i) instanceof Stmt.Assign a && a.target() instanceof Var t) {
+        v = t.variable();
+        value = a.value();
+      } else if (result.get(i) instanceof Stmt.Declare d && d.init() != null) {
+        v = d.variable();
+        value = d.init();
+      } else {
         continue;
       }
-      final Variable v = t.variable();
-      if (countMentions(whole, v) != 2 || Exprs.mentions(a.value(), v)) {
+      if (!isTemp(v)) {
+        continue;
+      }
+      if (countMentions(whole, v) != 2 || Exprs.mentions(value, v)) {
         continue;
       }
       final Stmt next = result.get(i + 1);
-      final Stmt rewritten = tryInline(next, v, a.value());
+      final Stmt rewritten = tryInline(next, v, value);
       if (rewritten != null) {
         result.set(i + 1, rewritten);
         result.remove(i);
@@ -67,6 +75,9 @@ public final class TempInlining {
                   }
                   return x;
                 });
+          }
+          if (s instanceof Stmt.Declare d && d.variable().equals(v)) {
+            count.incrementAndGet();
           }
         });
     return count.get();
@@ -231,6 +242,20 @@ public final class TempInlining {
       case Expr.InstanceOf i -> {
         postOrder(i.operand(), out, conditional);
         out.add(i);
+      }
+      case Expr.MethodRef r -> {
+        if (r.receiver() != null) {
+          postOrder(r.receiver(), out, conditional);
+        }
+        out.add(r);
+      }
+      case Expr.Lambda l -> {
+        l.captured().forEach(a -> postOrder(a, out, conditional));
+        out.add(l);
+      }
+      case Expr.GenericCast g -> {
+        postOrder(g.operand(), out, conditional);
+        out.add(g);
       }
       default -> out.add(e);
     }

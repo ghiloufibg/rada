@@ -234,7 +234,8 @@ public final class LocalTypeInference {
                     s ->
                         coerceAssignment(
                             Stmts.mapExpressions(
-                                s, e -> Exprs.transform(e, x -> rewrite(x, replacement)))))
+                                s, e -> Exprs.transform(e, x -> rewrite(x, replacement))),
+                            replacement))
                 .toList());
   }
 
@@ -265,9 +266,14 @@ public final class LocalTypeInference {
     return null;
   }
 
-  private static Stmt coerceAssignment(final Stmt s) {
+  private static Stmt coerceAssignment(final Stmt s, final Map<Variable, Variable> replacement) {
     if (s instanceof Stmt.Assign a && a.target() instanceof Var t) {
       return new Stmt.Assign(a.target(), Exprs.coerce(a.value(), t.variable().type(), false));
+    }
+    if (s instanceof Stmt.Declare d && replacement.containsKey(d.variable())) {
+      final Variable retyped = replacement.get(d.variable());
+      return new Stmt.Declare(
+          retyped, d.init() == null ? null : Exprs.coerce(d.init(), retyped.type(), false));
     }
     return s;
   }

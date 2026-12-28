@@ -74,8 +74,19 @@ final class GenericCasts {
     return isTypeVariable(declared) ? cast(declared, value) : value;
   }
 
+  /** The erased bytecode type of these needs an explicit unchecked cast to be assignable. */
   private static boolean isTypeVariable(final GenericType type) {
-    return type instanceof GenericType.TypeVariable;
+    return type instanceof GenericType.TypeVariable
+        || (type instanceof GenericType.ArrayType a && isGeneric(a.component()));
+  }
+
+  private static boolean isGeneric(final GenericType type) {
+    return switch (type) {
+      case GenericType.TypeVariable v -> true;
+      case GenericType.ClassType c -> !c.arguments().isEmpty();
+      case GenericType.ArrayType a -> isGeneric(a.component());
+      default -> false;
+    };
   }
 
   private Expr cast(final GenericType target, final Expr value) {

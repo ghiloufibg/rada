@@ -2,49 +2,83 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Current state
+## What this is
 
-The repo holds only the design document `rada-PROJECT.md` (plus IntelliJ files). No Maven modules, source, or tests exist yet. `rada-PROJECT.md` is the source of truth for scope, phases and conventions. Read it before starting work, and update it if a decision changes.
-
-## What Ráða is
-
-A Java decompiler (Java 25 host language) that turns `javac`-produced `.class`/`.jar` files back into compilable Java source, including lambdas, records, enhanced `switch` and pattern matching. It is a learning project: the goal is to understand how `javac` translates Java to bytecode by reversing it. Non-goals: deobfuscation (must not crash on obfuscated code, poor output is acceptable), Kotlin/Scala bytecode, an IDE plugin in v1, and building on CFR/Vineflower/Procyon (those are allowed in test scope only, for comparison).
+Ráða: a Java decompiler (Java 25 host, `java.lang.classfile` for parsing) that turns `javac`-produced
+classes back into compilable source. `rada-PROJECT.md` is the original design and conventions
+document; `README.md` states what is implemented, measured results and known limitations. Read the
+README before changing behaviour, and update both when a decision changes.
 
 ## Commands
 
-Planned build tool is Maven (multi-module). Nothing is runnable yet. The only command the design doc names is `mvn verify` (build and tests, also run by the pre-commit hook). Google Java Format is enforced (e.g. `fmt-maven-plugin`) and Checkstyle is planned. Update this section once the POM exists.
+```
+mvn verify                                          # format check, checkstyle, enforcer, all tests
+mvn -pl rada-corpus test -Dtest=RadaRoundTripTest   # the main oracle: ~115 round-trip cases
+mvn -pl rada-corpus test -Dtest=GoldenOutputTest -Drada.golden.update=true   # refresh golden files, then read the diff
+mvn -pl rada-corpus test -Dtest=RealWorldValidationTest -Drada.realworld=true   # needs network; writes target/realworld/report.md
+mvn com.spotify.fmt:fmt-maven-plugin:format         # google-java-format; the build fails on unformatted code
+```
+
+Run a single module's tests with `-pl <module>`; modules depend on each other, so `mvn install
+-DskipTests` first if a downstream module cannot resolve a sibling. A commit hook runs `mvn verify`
+(set `core.hooksPath` to `.githooks` in a fresh clone).
 
 ## Architecture
 
-The decompiler is a pipeline of immutable-tree transformations, each stage testable alone:
+A pipeline of immutable-tree transformations, in this order (`Decompiler` in `rada-cli` wires it):
 
-1. Read (Class-File API, `java.lang.classfile`) → 2. CFG (basic blocks, jumps, exception edges) → 3. Stack elimination (operand stack to expressions and temporaries) → 4. Variables and types (slot splitting, type inference, generics from `Signature`) → 5. Control-flow structuring (dominators, loops, `if/else`, `break`/`continue`, labelled blocks) → 6. Exception reconstruction (`try/catch/finally`, with `finally` copy detection and `try-with-resources`) → 7. Sugar recovery (one pass per Java feature) → 8. Printing (imports, inner classes).
+1. `rada-reader`: raw bytes, directory/jar input, header validation.
+2. `rada-ir`: `ClassLifter` and `MethodLifter` turn bytecode into `ClassIr` with a `Cfg` of
+   stack-free statements. Stack elimination spills to `tmp`/`stack<join>_<depth>` variables
+   whenever evaluation order would otherwise change. `LocalWebs` splits reused local slots by
+   reaching definitions; `LocalVariables` prefers LocalVariableTable names.
+3. `rada-structure`: `FlowGraph` simplification (jump threading, `instanceof` binding folding,
+   `&&`/`||` merging), then `Emitter` (post-dominators, natural loops, switches, try groups).
+   `StateMachine` is the fallback for unstructurable graphs without exception handlers.
+4. `rada-types` and `rada-sugar`: passes listed in `SugarPipeline`, whose order matters (temp
+   inlining before ternary recovery, declaration placement before `for`/foreach/switch recovery).
+5. `rada-cli`: class-level recovery that needs several methods or classes: `LambdaInlining`,
+   `EnumRecovery`, `RecordRecovery`, `FieldInitializers`, `GenericCasts`, nesting registry.
+6. `rada-printer`: `JavaPrinter`/`StmtPrinter`/`ExprPrinter`; multi-line expressions (lambda and
+   switch-expression bodies) use relative indentation that `StmtPrinter.line` re-indents.
 
-Planned modules: `rada-core` (shared types, exceptions, logging config), `rada-reader`, `rada-ir`, `rada-types`, `rada-structure`, `rada-sugar`, `rada-printer`, `rada-cli`, `rada-corpus` (fixtures compiled per Java target).
+Rules that are easy to break:
 
-Key design rules:
-- Unstructurable code falls back to labelled blocks with `break`. Never emit `goto`. The output must stay valid Java.
-- A failure in one method must not stop the class. Replace that method body with a comment explaining the failure and continue.
-- Output must be correct for class files compiled for JDK 8, 11, 17, 21 and 25, because `javac` patterns changed between versions (for example synthetic accessors before nestmates, and `StringBuilder` concatenation before JDK 9).
+- A failure in one method must never stop the class: the body becomes a placeholder comment plus a
+  `throw`. Never add a fallback that silently drops behaviour (the dispatch loop cannot express
+  exception handlers, so methods with handlers fail instead).
+- Output must stay within the class file's language level (`SourceLevel`): no patterns or switch
+  expressions for class files that predate them.
+- New expression/statement kinds are sealed-interface records, so add them to `Exprs.mentions` and
+  `Exprs.transform` and to `Stmts`; the compiler will list the other switches that need a case.
+- Passes that count mentions of a variable (`TempInlining`, `ForEachRecovery`,
+  `StringSwitchRecovery`, ...) depend on exact counts; changing how a statement mentions a
+  variable changes them.
 
 ## Testing approach
 
-- **Round trip** is the main oracle: `javac` a fixture, decompile, recompile the output, then run the fixture's own tests against the result, for every target version.
-- Fixture corpus: one small Java file per feature or edge case.
-- Golden files catch readability regressions. Real-world jars (Commons Lang, Guava) come in Phase 5.
-- Error-path tests are required, not just happy paths: corrupt class, unsupported version, missing referenced classes, irreducible control flow, no debug attributes.
-- Test methods annotated `@Test` use `snake_case` names. All other methods use `camelCase`.
+Fixtures live in `rada-corpus/src/test/resources/fixtures/<name>/Fixture.java` with a
+`public static String run()`; a first line `// min-release: N` restricts the target releases. The
+round trip compiles for 8/11/17/21/25, decompiles, recompiles and compares `run()`. Without debug
+info the fixtures run at release 17 as well (except generics, which need a type table). Test
+methods annotated `@Test` use `snake_case`; everything else is `camelCase` (Checkstyle enforces
+it). Prefer a new fixture over a unit test when fixing a recovery bug.
 
 ## Conventions
 
-- Core modules depend on the JDK only (enforced by `maven-enforcer-plugin`). `rada-cli` may use picocli. No Lombok. Test scope only: JUnit 5, AssertJ, CFR, Vineflower. Logging is SLF4J API with Logback, configured in `rada-core`.
-- Errors are dedicated unchecked exceptions in `rada-core`, all extending `RuntimeException` (`RadaClassReadException`, `RadaStructuringException`, `RadaTypeInferenceException`, `RadaPrintException`). No checked exceptions anywhere.
-- Immutability: records and unmodifiable collections. Passes return new trees and never mutate. Use `final` on variables, fields and parameters wherever possible.
-- Prefer self-documenting code over comments. Comment only genuinely non-obvious logic (structuring rules, `finally` copy detection, slot reuse, version-specific patterns).
-- Commits use Conventional Commits (`feat`, `fix`, `chore`, `refactor`, `docs`, `test`), a short subject, and at most 3 lines total. A planned `commit-msg` hook rejects messages that mention an AI assistant, so do not add AI attribution or `Co-Authored-By` lines to commits in this repo. This overrides any default attribution. A planned `pre-commit` hook runs `mvn verify`.
-- Repo hygiene: commit only source and config. The only markdown files allowed are `CLAUDE.md` and `README.md`. `claudedocs/` is gitignored. Test jars are downloaded by the build, never committed.
+- Core modules depend on the JDK only (enforcer); `rada-cli` may use picocli; no Lombok. Logging is
+  SLF4J with Logback configured in `rada-core`.
+- Errors are unchecked `Rada*Exception` types from `rada-core`.
+- Immutable records and `final` everywhere; passes return new trees.
+- Self-documenting code over comments; comment only non-obvious logic.
+- Commits: Conventional Commits, at most 3 lines, **no AI attribution or `Co-Authored-By`** (the
+  `commit-msg` hook rejects it, and this overrides any default attribution).
+- Only `CLAUDE.md` and `README.md` are allowed markdown files in the repo besides
+  `rada-PROJECT.md`; scratch notes go in the gitignored `claudedocs/`.
+- Downloaded test jars live under `rada-corpus/target` and are never committed.
 
 ## Working agreements from the design doc
 
-- The user writes the round-trip harness and fixture corpus, and designs or writes the control-flow structuring. Do not auto-generate these. Discuss the design first (the "No More Gotos" paper is the suggested reference).
-- Work one feature per session: compile a fixture, inspect it with `javap -c -v`, understand the pattern, then implement the recovery.
+The design doc asks that the round-trip harness, the fixtures and the control-flow structuring be
+written or at least designed by the project owner. All of them currently exist; treat them as the
+owner's to direct, and discuss changes to the structuring algorithm before making them.

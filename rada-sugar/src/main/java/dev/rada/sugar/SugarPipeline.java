@@ -1,5 +1,6 @@
 package dev.rada.sugar;
 
+import dev.rada.core.SourceLevel;
 import dev.rada.ir.MethodBody;
 import dev.rada.ir.Stmt;
 import dev.rada.ir.Variable;
@@ -14,7 +15,8 @@ import java.util.List;
 public final class SugarPipeline {
   private SugarPipeline() {}
 
-  public static List<Stmt> apply(final List<Stmt> structured, final MethodBody body) {
+  public static List<Stmt> apply(
+      final List<Stmt> structured, final MethodBody body, final SourceLevel level) {
     final var returnType = body.descriptor().returnType();
     List<Stmt> s = structured;
     s = CopyCoalescing.apply(s);
@@ -42,7 +44,9 @@ public final class SugarPipeline {
     s = ForLoopRecovery.apply(s);
     s = ForEachRecovery.apply(s);
     s = StringSwitchRecovery.apply(s);
-    s = SwitchExpressionRecovery.apply(s);
+    if (level.supportsSwitchExpressions()) {
+      s = SwitchExpressionRecovery.apply(s);
+    }
     return s;
   }
 }

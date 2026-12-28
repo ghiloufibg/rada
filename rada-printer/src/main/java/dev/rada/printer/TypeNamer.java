@@ -16,6 +16,7 @@ final class TypeNamer {
   private final Map<String, String> nestedNames;
   private final Map<String, String> importsBySimpleName = new TreeMap<>();
   private final Map<String, String> claimed = new HashMap<>();
+  private final java.util.Set<String> nestedSimpleNames;
 
   /**
    * @param nestedParents internal name of a member class to the internal name of its outer class
@@ -28,6 +29,7 @@ final class TypeNamer {
     this.currentPackage = currentPackage;
     this.nestedParents = nestedParents;
     this.nestedNames = nestedNames;
+    this.nestedSimpleNames = new java.util.HashSet<>(nestedNames.values());
   }
 
   Map<String, String> imports() {
@@ -122,6 +124,10 @@ final class TypeNamer {
     final String pkg = slash < 0 ? "" : internalName.substring(0, slash).replace('/', '.');
     final String simple = internalName.substring(slash + 1);
     final String qualified = pkg.isEmpty() ? simple : pkg + "." + simple;
+    if (nestedSimpleNames.contains(simple) && !pkg.isEmpty()) {
+      // a member class of that name would shadow an import or a same-package type
+      return qualified;
+    }
     if (pkg.equals("java.lang") || pkg.equals(currentPackage)) {
       return claim(simple, qualified) ? simple : qualified;
     }

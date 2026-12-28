@@ -1,6 +1,7 @@
 package dev.rada.structure;
 
 import dev.rada.core.RadaStructuringException;
+import dev.rada.core.SourceLevel;
 import dev.rada.ir.MethodBody;
 import dev.rada.ir.Stmt;
 import java.util.List;
@@ -13,10 +14,12 @@ public final class Structurer {
 
   private Structurer() {}
 
-  public static List<Stmt> structure(final MethodBody body) {
+  public static List<Stmt> structure(final MethodBody body, final SourceLevel level) {
     final FlowGraph graph = new FlowGraph(body.cfg());
     graph.threadJumps();
-    graph.foldPatternBindings();
+    if (level.supportsInstanceOfPatterns()) {
+      graph.foldPatternBindings();
+    }
     graph.mergeConditions();
     try {
       return new Emitter(graph, TryGroups.build(body.cfg())).run();

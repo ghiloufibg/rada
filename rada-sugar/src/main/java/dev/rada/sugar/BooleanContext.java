@@ -78,12 +78,7 @@ public final class BooleanContext {
       case Unary u when u.op() == UnaryOp.NOT ->
           new Unary(UnaryOp.NOT, fix(u.operand(), Types.BOOLEAN), Types.BOOLEAN);
       case Unary u -> new Unary(u.op(), fix(u.operand(), null), u.type());
-      case Conditional c ->
-          new Conditional(
-              fix(c.condition(), Types.BOOLEAN),
-              fix(c.whenTrue(), expected),
-              fix(c.whenFalse(), expected),
-              c.type());
+      case Conditional c -> conditional(c, expected);
       case Call c -> call(c);
       case New n ->
           new New(n.type(), n.constructor(), arguments(n.args(), n.constructor().parameterList()));
@@ -95,6 +90,21 @@ public final class BooleanContext {
               : new Expr.FieldGet(fix(f.target(), null), f.owner(), f.name(), f.type());
       default -> e;
     };
+  }
+
+  /** An int-valued conditional is not a constant, so a char result needs its branches as chars. */
+  private static Expr conditional(final Conditional c, final ClassDesc expected) {
+    Expr whenTrue = fix(c.whenTrue(), expected);
+    Expr whenFalse = fix(c.whenFalse(), expected);
+    ClassDesc type = c.type();
+    final boolean narrow =
+        Types.CHAR.equals(expected) || Types.BYTE.equals(expected) || Types.SHORT.equals(expected);
+    if (narrow && type.equals(Types.INT)) {
+      whenTrue = Exprs.coerce(whenTrue, expected, true);
+      whenFalse = Exprs.coerce(whenFalse, expected, true);
+      type = expected;
+    }
+    return new Conditional(fix(c.condition(), Types.BOOLEAN), whenTrue, whenFalse, type);
   }
 
   private static Expr binary(final Binary b) {

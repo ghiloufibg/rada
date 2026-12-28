@@ -14,6 +14,7 @@ import java.util.Map;
  * <p>enumConstants is null unless the class is an enum. forceStatic prints a member class as static
  * even though it needs an outer instance: its constructor then takes that instance explicitly.
  * nonSealed marks a permitted subclass of a sealed type that is neither final nor sealed itself.
+ * initializers holds the static initialiser expressions recovered from the class initialiser.
  */
 public record ClassUnit(
     ClassIr ir,
@@ -23,11 +24,13 @@ public record ClassUnit(
     List<ClassUnit> nested,
     List<EnumConstant> enumConstants,
     boolean forceStatic,
-    boolean nonSealed) {
+    boolean nonSealed,
+    Map<String, Expr> initializers) {
   public ClassUnit {
     methods = List.copyOf(methods);
     nested = List.copyOf(nested);
     enumConstants = enumConstants == null ? null : List.copyOf(enumConstants);
+    initializers = Map.copyOf(initializers);
   }
 
   public ClassUnit(
@@ -36,7 +39,7 @@ public record ClassUnit(
       final int flags,
       final List<MethodSource> methods,
       final List<ClassUnit> nested) {
-    this(ir, simpleName, flags, methods, nested, null, false, false);
+    this(ir, simpleName, flags, methods, nested, null, false, false, Map.of());
   }
 
   /** body is the class body of a constant with its own methods, or null. */

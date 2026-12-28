@@ -2,6 +2,7 @@ package dev.rada.cli;
 
 import dev.rada.core.DecompilerOptions;
 import dev.rada.core.RadaException;
+import dev.rada.core.SourceLevel;
 import dev.rada.ir.ClassIr;
 import dev.rada.ir.ClassLifter;
 import dev.rada.ir.Flags;
@@ -46,6 +47,9 @@ public final class Decompiler {
     for (final ClassBytes bytes : classes) {
       try {
         final ClassIr ir = ClassLifter.lift(ClassFiles.parse(bytes), options.failFast());
+        if (isNotAClass(ir)) {
+          continue;
+        }
         byInternalName.put(Types.internalName(ir.type()), ir);
       } catch (final RadaException e) {
         if (options.failFast()) {
@@ -116,6 +120,11 @@ public final class Decompiler {
       methods.add(ConstructorFixes.apply(methodSource(ir, m, enumConstants(all))));
     }
     methods = LambdaInlining.apply(ir, methods);
+    methods =
+        methods.stream()
+            .map(
+                m -> m.body() == null ? m : m.withBody(dev.rada.types.TempInlining.apply(m.body())))
+            .toList();
 
     List<ClassUnit.EnumConstant> constants = null;
     final Set<String> consumed = new HashSet<>();
@@ -129,6 +138,19 @@ public final class Decompiler {
     } else if (ir.isRecord()) {
       methods = RecordRecovery.recover(ir, methods);
     }
+    if (constantBody) {
+      methods =
+          methods.stream()
+              .map(
+                  m ->
+                      m.body() == null
+                          ? m
+                          : m.withBody(
+                              OwnerNormalization.apply(m.body(), ir.type(), ir.superclass())))
+              .toList();
+    }
+    final FieldInitializers.Result initializers = FieldInitializers.recover(ir, methods);
+    methods = initializers.methods();
 
     final List<ClassUnit> children = new ArrayList<>();
     for (final ClassIr.InnerClassInfo info : ir.innerClasses()) {
@@ -158,7 +180,8 @@ public final class Decompiler {
         children,
         constants,
         forceStatic,
-        isNonSealed(ir, flags, nesting));
+        isNonSealed(ir, flags, nesting),
+        initializers.initializers());
   }
 
   /** Locals come from the LocalVariableTypeTable, parameters from the method's Signature. */
@@ -199,13 +222,15 @@ public final class Decompiler {
     final List<String> parameterNames = m.body().parameters().stream().map(p -> p.name()).toList();
     try {
       final var generics = genericTypes(owner, m);
+      final SourceLevel level = new SourceLevel(owner.majorVersion());
       final List<Stmt> statements =
           GenericCasts.apply(
               owner,
               m,
               generics,
               EnumSwitchRecovery.apply(
-                  SugarPipeline.apply(Structurer.structure(m.body()), m.body()), enums));
+                  SugarPipeline.apply(Structurer.structure(m.body(), level), m.body(), level),
+                  enums));
       return new ClassUnit.MethodSource(m, parameterNames, statements, null, 0, false, generics);
     } catch (final RuntimeException e) {
       if (options.failFast()) {
@@ -242,5 +267,11 @@ public final class Decompiler {
               .map(f -> f.name())
               .toList();
     };
+  }
+
+  /** package-info and module-info are class files, but they hold annotations, not a class. */
+  private static boolean isNotAClass(final ClassIr ir) {
+    final String name = ir.type().displayName();
+    return name.equals("package-info") || name.equals("module-info");
   }
 }

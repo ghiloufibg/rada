@@ -1,5 +1,5 @@
 public class Fixture {
-    private static final Object LOCK;
+    private static final Object LOCK = new Object();
 
     private static int counter;
 
@@ -216,10 +216,6 @@ public class Fixture {
 
     public static String run() {
         return "" + Fixture.parse("42") + Fixture.parse("x") + '|' + Fixture.catchAndContinue("7") + Fixture.catchAndContinue("q") + '|' + Fixture.multiCatch(0) + Fixture.multiCatch(1) + Fixture.multiCatch(2) + Fixture.multiCatch(3) + '|' + Fixture.nestedTry(0) + ',' + Fixture.nestedTry(1) + ',' + Fixture.nestedTry(2) + '|' + Fixture.finallyNormal(new StringBuilder()) + '|' + Fixture.finallyThrows(new StringBuilder()) + '|' + Fixture.finallyReturn(new StringBuilder(), true) + Fixture.finallyReturn(new StringBuilder(), false) + '|' + Fixture.catchFinally("5") + ',' + Fixture.catchFinally("z") + '|' + Fixture.finallyInLoop(8) + '|' + Fixture.overridingReturn() + '|' + Fixture.rethrow(0) + ',' + Fixture.rethrow(1) + '|' + Fixture.tryWithResources(false, false) + ',' + Fixture.tryWithResources(true, false) + ',' + Fixture.tryWithResources(true, true) + ',' + Fixture.tryWithResources(false, true) + '|' + Fixture.twoResources(false) + ',' + Fixture.twoResources(true) + '|' + Fixture.returnFromResource(new StringBuilder()) + '|' + Fixture.synchronizedBlock(3) + Fixture.synchronizedBlock(4) + '|' + Fixture.synchronizedCaught();
-    }
-
-    static {
-        LOCK = new Object();
     }
 
     static class Resource implements AutoCloseable {

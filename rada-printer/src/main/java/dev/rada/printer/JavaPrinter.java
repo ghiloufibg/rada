@@ -110,7 +110,7 @@ public final class JavaPrinter {
     }
     for (final ClassIr.FieldIr field : ir.fields()) {
       if (isPrintedField(field, isEnum, isRecord)) {
-        members.add(field(field, isInterface, depth + 1));
+        members.add(field(field, isInterface, depth + 1, unit.initializers().get(field.name())));
       }
     }
     for (final ClassUnit.MethodSource method : unit.methods()) {
@@ -133,7 +133,7 @@ public final class JavaPrinter {
     final List<String> members = new ArrayList<>();
     for (final ClassIr.FieldIr field : unit.ir().fields()) {
       if (isPrintedField(field, false, false)) {
-        members.add(field(field, false, depth + 1));
+        members.add(field(field, false, depth + 1, null));
       }
     }
     for (final ClassUnit.MethodSource method : unit.methods()) {
@@ -225,7 +225,11 @@ public final class JavaPrinter {
     return sb.toString();
   }
 
-  private String field(final ClassIr.FieldIr f, final boolean inInterface, final int depth) {
+  private String field(
+      final ClassIr.FieldIr f,
+      final boolean inInterface,
+      final int depth,
+      final dev.rada.ir.Expr initializer) {
     final StringBuilder sb = new StringBuilder(INDENT.repeat(depth));
     if (!inInterface) {
       sb.append(visibility(f.flags()));
@@ -247,6 +251,9 @@ public final class JavaPrinter {
         .append(f.name());
     if (f.constant() != null) {
       sb.append(" = ").append(constant(f));
+    } else if (initializer != null) {
+      exprPrinter.useGenerics(java.util.Map.of());
+      sb.append(" = ").append(exprPrinter.print(initializer));
     }
     return sb.append(";\n").toString();
   }
@@ -323,9 +330,18 @@ public final class JavaPrinter {
       if (!source.compact()) {
         sb.append('(').append(parameters(unit.ir(), m, source)).append(')');
       }
+      final boolean genericThrows =
+          methodSignature != null
+              && !methodSignature.thrown().isEmpty()
+              && methodSignature.thrown().size() == m.exceptions().size();
       if (!m.exceptions().isEmpty()) {
         sb.append(" throws ")
-            .append(m.exceptions().stream().map(names::name).collect(Collectors.joining(", ")));
+            .append(
+                genericThrows
+                    ? methodSignature.thrown().stream()
+                        .map(names::name)
+                        .collect(Collectors.joining(", "))
+                    : m.exceptions().stream().map(names::name).collect(Collectors.joining(", ")));
       }
     }
     if (source.body() == null && source.failure() == null) {
