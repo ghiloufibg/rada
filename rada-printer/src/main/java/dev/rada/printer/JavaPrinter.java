@@ -1,0 +1,316 @@
+package dev.rada.printer;
+
+import dev.rada.core.RadaVersion;
+import dev.rada.ir.ClassIr;
+import dev.rada.ir.Flags;
+import dev.rada.ir.Stmt;
+import dev.rada.ir.Types;
+import java.lang.constant.ClassDesc;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/** Prints a top-level class, with its member classes nested inside, as Java source. */
+public final class JavaPrinter {
+  private static final String INDENT = "    ";
+
+  private final TypeNamer names;
+  private final ExprPrinter exprPrinter;
+
+  private JavaPrinter(final TypeNamer names) {
+    this.names = names;
+    this.exprPrinter = new ExprPrinter(names);
+  }
+
+  /**
+   * @param nestedParents internal name of a member class to the internal name of its outer class
+   * @param nestedNames internal name of a member class to its simple name
+   */
+  public static String print(
+      final ClassUnit unit,
+      final Map<String, String> nestedParents,
+      final Map<String, String> nestedNames,
+      final boolean includeHeader) {
+    final String internal = Types.internalName(unit.ir().type());
+    final int slash = internal.lastIndexOf('/');
+    final String pkg = slash < 0 ? "" : internal.substring(0, slash).replace('/', '.');
+    final TypeNamer namer = new TypeNamer(pkg, nestedParents, nestedNames);
+    final JavaPrinter printer = new JavaPrinter(namer);
+    final StringBuilder body = new StringBuilder();
+    printer.classDeclaration(unit, body, 0);
+
+    final StringBuilder file = new StringBuilder();
+    if (includeHeader) {
+      file.append("// Decompiled by Rada ").append(RadaVersion.VALUE).append('\n');
+      file.append("// class file version ").append(unit.ir().majorVersion()).append("\n\n");
+    }
+    if (!pkg.isEmpty()) {
+      file.append("package ").append(pkg).append(";\n\n");
+    }
+    if (!namer.imports().isEmpty()) {
+      namer.imports().values().forEach(i -> file.append("import ").append(i).append(";\n"));
+      file.append('\n');
+    }
+    return file.append(body).toString();
+  }
+
+  private void classDeclaration(final ClassUnit unit, final StringBuilder out, final int depth) {
+    final ClassIr ir = unit.ir();
+    final String indent = INDENT.repeat(depth);
+    final boolean isInterface = ir.isInterface();
+    final StringBuilder head = new StringBuilder(indent);
+    head.append(classModifiers(unit.flags(), isInterface, depth > 0));
+    head.append(isInterface ? "interface " : "class ").append(unit.simpleName());
+    final List<ClassDesc> interfaces = new ArrayList<>(ir.interfaces());
+    if (!isInterface && ir.superclass() != null && !ir.superclass().equals(Types.OBJECT)) {
+      head.append(" extends ").append(names.name(ir.superclass()));
+    }
+    if (!interfaces.isEmpty()) {
+      head.append(isInterface ? " extends " : " implements ")
+          .append(interfaces.stream().map(names::name).collect(Collectors.joining(", ")));
+    }
+    out.append(head).append(" {\n");
+
+    final List<String> members = new ArrayList<>();
+    for (final ClassIr.FieldIr field : ir.fields()) {
+      if (!Flags.has(field.flags(), Flags.SYNTHETIC)) {
+        members.add(field(field, isInterface, depth + 1));
+      }
+    }
+    for (final ClassUnit.MethodSource method : unit.methods()) {
+      final String text = method(unit, method, depth + 1);
+      if (text != null) {
+        members.add(text);
+      }
+    }
+    for (final ClassUnit nested : unit.nested()) {
+      final StringBuilder sb = new StringBuilder();
+      classDeclaration(nested, sb, depth + 1);
+      members.add(sb.toString());
+    }
+    out.append(String.join("\n", members));
+    out.append(indent).append("}\n");
+  }
+
+  private static String classModifiers(
+      final int flags, final boolean isInterface, final boolean nested) {
+    final StringBuilder sb = new StringBuilder();
+    if (Flags.has(flags, Flags.PUBLIC)) {
+      sb.append("public ");
+    }
+    if (nested && Flags.has(flags, Flags.PROTECTED)) {
+      sb.append("protected ");
+    }
+    if (nested && Flags.has(flags, Flags.PRIVATE)) {
+      sb.append("private ");
+    }
+    if (Flags.has(flags, Flags.ABSTRACT) && !isInterface) {
+      sb.append("abstract ");
+    }
+    if (nested && Flags.has(flags, Flags.STATIC) && !isInterface) {
+      sb.append("static ");
+    }
+    if (Flags.has(flags, Flags.FINAL)) {
+      sb.append("final ");
+    }
+    return sb.toString();
+  }
+
+  private String field(final ClassIr.FieldIr f, final boolean inInterface, final int depth) {
+    final StringBuilder sb = new StringBuilder(INDENT.repeat(depth));
+    if (!inInterface) {
+      sb.append(visibility(f.flags()));
+      if (Flags.has(f.flags(), Flags.STATIC)) {
+        sb.append("static ");
+      }
+      if (Flags.has(f.flags(), Flags.FINAL)) {
+        sb.append("final ");
+      }
+      if (Flags.has(f.flags(), Flags.VOLATILE)) {
+        sb.append("volatile ");
+      }
+      if (Flags.has(f.flags(), Flags.TRANSIENT)) {
+        sb.append("transient ");
+      }
+    }
+    sb.append(names.name(f.type())).append(' ').append(f.name());
+    if (f.constant() != null) {
+      sb.append(" = ").append(constant(f));
+    }
+    return sb.append(";\n").toString();
+  }
+
+  private String constant(final ClassIr.FieldIr f) {
+    final Object v = f.constant();
+    final dev.rada.ir.Expr.Literal literal =
+        switch (v) {
+          case Integer i -> new dev.rada.ir.Expr.Literal(i, Types.INT);
+          case Long l -> new dev.rada.ir.Expr.Literal(l, Types.LONG);
+          case Float x -> new dev.rada.ir.Expr.Literal(x, Types.FLOAT);
+          case Double d -> new dev.rada.ir.Expr.Literal(d, Types.DOUBLE);
+          default -> new dev.rada.ir.Expr.Literal(v, Types.STRING);
+        };
+    return exprPrinter.print(dev.rada.ir.Exprs.coerce(literal, f.type(), false));
+  }
+
+  private static String visibility(final int flags) {
+    if (Flags.has(flags, Flags.PUBLIC)) {
+      return "public ";
+    }
+    if (Flags.has(flags, Flags.PROTECTED)) {
+      return "protected ";
+    }
+    if (Flags.has(flags, Flags.PRIVATE)) {
+      return "private ";
+    }
+    return "";
+  }
+
+  private String method(
+      final ClassUnit unit, final ClassUnit.MethodSource source, final int depth) {
+    final ClassIr.MethodIr m = source.method();
+    final int flags = m.flags();
+    if (Flags.has(flags, Flags.SYNTHETIC) || Flags.has(flags, Flags.BRIDGE)) {
+      return null;
+    }
+    final boolean isConstructor = m.name().equals("<init>");
+    final boolean isStaticInit = m.name().equals("<clinit>");
+    final List<Stmt> body = trimmed(source.body());
+    if (isConstructor && isImplicitDefaultConstructor(unit, source, body)) {
+      return null;
+    }
+    final String indent = INDENT.repeat(depth);
+    final StringBuilder sb = new StringBuilder();
+    if (isStaticInit) {
+      if (source.failure() == null && (body == null || body.isEmpty())) {
+        return null;
+      }
+      sb.append(indent).append("static ");
+    } else {
+      sb.append(indent)
+          .append(
+              methodModifiers(unit.ir(), flags, source.body() == null && source.failure() == null));
+      if (isConstructor) {
+        sb.append(unit.simpleName());
+      } else {
+        sb.append(names.name(m.descriptor().returnType())).append(' ').append(m.name());
+      }
+      sb.append('(').append(parameters(m, source)).append(')');
+      if (!m.exceptions().isEmpty()) {
+        sb.append(" throws ")
+            .append(m.exceptions().stream().map(names::name).collect(Collectors.joining(", ")));
+      }
+    }
+    if (source.body() == null && source.failure() == null) {
+      return sb.append(";\n").toString();
+    }
+    sb.append(" {\n");
+    if (source.failure() != null) {
+      sb.append(indent)
+          .append(INDENT)
+          .append("// Rada: could not decompile this method: ")
+          .append(source.failure().replace('\n', ' '))
+          .append('\n');
+      sb.append(indent)
+          .append(INDENT)
+          .append("throw new UnsupportedOperationException(\"decompilation failed\");\n");
+    } else {
+      final List<Stmt> printable = isConstructor ? withoutImplicitSuper(body) : body;
+      new StmtPrinter(exprPrinter, names, sb).block(printable, depth + 1);
+    }
+    sb.append(indent).append("}\n");
+    return sb.toString();
+  }
+
+  private String methodModifiers(final ClassIr owner, final int flags, final boolean noBody) {
+    final StringBuilder sb = new StringBuilder();
+    final boolean inInterface = owner.isInterface();
+    if (!inInterface) {
+      sb.append(visibility(flags));
+    } else if (Flags.has(flags, Flags.PRIVATE)) {
+      sb.append("private ");
+    }
+    if (Flags.has(flags, Flags.ABSTRACT) && !inInterface) {
+      sb.append("abstract ");
+    }
+    if (Flags.has(flags, Flags.STATIC)) {
+      sb.append("static ");
+    }
+    if (Flags.has(flags, Flags.FINAL)) {
+      sb.append("final ");
+    }
+    if (Flags.has(flags, Flags.SYNCHRONIZED)) {
+      sb.append("synchronized ");
+    }
+    if (Flags.has(flags, Flags.NATIVE)) {
+      sb.append("native ");
+    }
+    if (inInterface
+        && !noBody
+        && !Flags.has(flags, Flags.STATIC)
+        && !Flags.has(flags, Flags.PRIVATE)) {
+      sb.append("default ");
+    }
+    return sb.toString();
+  }
+
+  private String parameters(final ClassIr.MethodIr m, final ClassUnit.MethodSource source) {
+    final var descriptor = m.descriptor();
+    final List<String> parts = new ArrayList<>();
+    for (int i = 0; i < descriptor.parameterCount(); i++) {
+      final String name =
+          i < source.parameterNames().size() ? source.parameterNames().get(i) : "arg" + i;
+      String type = names.name(descriptor.parameterType(i));
+      if (Flags.has(m.flags(), Flags.VARARGS)
+          && i == descriptor.parameterCount() - 1
+          && type.endsWith("[]")) {
+        type = type.substring(0, type.length() - 2) + "...";
+      }
+      parts.add(type + " " + name);
+    }
+    return String.join(", ", parts);
+  }
+
+  private static List<Stmt> trimmed(final List<Stmt> body) {
+    if (body == null) {
+      return null;
+    }
+    if (!body.isEmpty()
+        && body.get(body.size() - 1) instanceof Stmt.Return r
+        && r.value() == null) {
+      return body.subList(0, body.size() - 1);
+    }
+    return body;
+  }
+
+  private static boolean isImplicitSuperCall(final Stmt s) {
+    return s instanceof Stmt.ExprStmt e
+        && e.expr() instanceof dev.rada.ir.Expr.Call c
+        && c.kind() == dev.rada.ir.Expr.CallKind.SUPER_CONSTRUCTOR
+        && c.args().isEmpty();
+  }
+
+  private static List<Stmt> withoutImplicitSuper(final List<Stmt> body) {
+    if (!body.isEmpty() && isImplicitSuperCall(body.get(0))) {
+      return body.subList(1, body.size());
+    }
+    return body;
+  }
+
+  private static boolean isImplicitDefaultConstructor(
+      final ClassUnit unit, final ClassUnit.MethodSource source, final List<Stmt> body) {
+    if (source.failure() != null
+        || body == null
+        || source.method().descriptor().parameterCount() != 0) {
+      return false;
+    }
+    final long constructors =
+        unit.methods().stream().filter(m -> m.method().name().equals("<init>")).count();
+    if (constructors != 1 || withoutImplicitSuper(body).size() != 0) {
+      return false;
+    }
+    final int visibilityMask = Flags.PUBLIC | Flags.PROTECTED | Flags.PRIVATE;
+    return (source.method().flags() & visibilityMask) == (unit.flags() & visibilityMask);
+  }
+}

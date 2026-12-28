@@ -1,0 +1,100 @@
+package dev.rada.ir;
+
+import dev.rada.core.RadaException;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.FieldModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.attribute.ConstantValueAttribute;
+import java.lang.classfile.attribute.ExceptionsAttribute;
+import java.lang.classfile.attribute.InnerClassesAttribute;
+import java.lang.constant.ClassDesc;
+import java.util.ArrayList;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public final class ClassLifter {
+  private static final Logger LOG = LoggerFactory.getLogger(ClassLifter.class);
+
+  private ClassLifter() {}
+
+  public static ClassIr lift(final ClassModel model) {
+    return lift(model, false);
+  }
+
+  public static ClassIr lift(final ClassModel model, final boolean failFast) {
+    final ClassDesc type = model.thisClass().asSymbol();
+    final List<ClassIr.FieldIr> fields = new ArrayList<>();
+    for (final FieldModel f : model.fields()) {
+      Object constant = null;
+      final var attribute = f.findAttribute(Attributes.constantValue());
+      if (attribute.isPresent()) {
+        constant = ((ConstantValueAttribute) attribute.get()).constant().constantValue();
+      }
+      fields.add(
+          new ClassIr.FieldIr(
+              f.fieldName().stringValue(), f.fieldTypeSymbol(), f.flags().flagsMask(), constant));
+    }
+    final List<ClassIr.MethodIr> methods = new ArrayList<>();
+    for (final MethodModel m : model.methods()) {
+      methods.add(liftMethod(type, m, failFast));
+    }
+    final List<ClassIr.InnerClassInfo> inner = new ArrayList<>();
+    model
+        .findAttribute(Attributes.innerClasses())
+        .ifPresent(
+            a -> {
+              for (final var c : ((InnerClassesAttribute) a).classes()) {
+                inner.add(
+                    new ClassIr.InnerClassInfo(
+                        c.innerClass().asSymbol(),
+                        c.outerClass().map(o -> o.asSymbol()).orElse(null),
+                        c.innerName().map(n -> n.stringValue()).orElse(null),
+                        c.flagsMask()));
+              }
+            });
+    return new ClassIr(
+        type,
+        model.flags().flagsMask(),
+        model.superclass().map(s -> s.asSymbol()).orElse(null),
+        model.interfaces().stream().map(i -> i.asSymbol()).toList(),
+        fields,
+        methods,
+        inner,
+        model.majorVersion());
+  }
+
+  private static ClassIr.MethodIr liftMethod(
+      final ClassDesc owner, final MethodModel m, final boolean failFast) {
+    final List<ClassDesc> exceptions = new ArrayList<>();
+    m.findAttribute(Attributes.exceptions())
+        .ifPresent(
+            a -> ((ExceptionsAttribute) a).exceptions().forEach(e -> exceptions.add(e.asSymbol())));
+    final ClassIr.MethodIr shell =
+        new ClassIr.MethodIr(
+            m.methodName().stringValue(),
+            m.methodTypeSymbol(),
+            m.flags().flagsMask(),
+            exceptions,
+            null,
+            null);
+    if (m.code().isEmpty()) {
+      return shell;
+    }
+    try {
+      return shell.withBody(MethodLifter.lift(owner, m));
+    } catch (final RadaException
+        | IllegalStateException
+        | IndexOutOfBoundsException
+        | NullPointerException
+        | ClassCastException
+        | UnsupportedOperationException e) {
+      if (failFast) {
+        throw e;
+      }
+      LOG.warn("Failed to lift {}.{}: {}", owner.displayName(), shell.name(), e.toString());
+      return shell.withFailure(e.getClass().getSimpleName() + ": " + e.getMessage());
+    }
+  }
+}

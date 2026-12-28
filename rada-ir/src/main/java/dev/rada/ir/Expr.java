@@ -1,0 +1,164 @@
+package dev.rada.ir;
+
+import java.lang.constant.ClassDesc;
+import java.lang.constant.MethodTypeDesc;
+import java.util.List;
+
+public sealed interface Expr {
+  ClassDesc type();
+
+  /** value is Integer, Long, Float, Double, String, ClassDesc, Boolean, Character or null. */
+  record Literal(Object value, ClassDesc type) implements Expr {}
+
+  record Var(Variable variable) implements Expr {
+    @Override
+    public ClassDesc type() {
+      return variable.type();
+    }
+  }
+
+  /** The object under construction between {@code new} and its constructor call. */
+  record Uninit(int id, ClassDesc type) implements Expr {}
+
+  enum BinaryOp {
+    ADD("+", 11),
+    SUB("-", 11),
+    MUL("*", 12),
+    DIV("/", 12),
+    REM("%", 12),
+    SHL("<<", 10),
+    SHR(">>", 10),
+    USHR(">>>", 10),
+    AND("&", 7),
+    OR("|", 5),
+    XOR("^", 6),
+    EQ("==", 8),
+    NE("!=", 8),
+    LT("<", 9),
+    LE("<=", 9),
+    GT(">", 9),
+    GE(">=", 9),
+    LAND("&&", 4),
+    LOR("||", 3);
+
+    public final String symbol;
+    public final int precedence;
+
+    BinaryOp(final String symbol, final int precedence) {
+      this.symbol = symbol;
+      this.precedence = precedence;
+    }
+
+    public boolean isComparison() {
+      return this == EQ || this == NE || this == LT || this == LE || this == GT || this == GE;
+    }
+
+    public BinaryOp negated() {
+      return switch (this) {
+        case EQ -> NE;
+        case NE -> EQ;
+        case LT -> GE;
+        case GE -> LT;
+        case GT -> LE;
+        case LE -> GT;
+        default -> throw new IllegalStateException("not a comparison: " + this);
+      };
+    }
+  }
+
+  record Binary(BinaryOp op, Expr left, Expr right, ClassDesc type) implements Expr {}
+
+  enum UnaryOp {
+    NEG("-"),
+    BITNOT("~"),
+    NOT("!");
+
+    public final String symbol;
+
+    UnaryOp(final String symbol) {
+      this.symbol = symbol;
+    }
+  }
+
+  record Unary(UnaryOp op, Expr operand, ClassDesc type) implements Expr {}
+
+  record Cast(ClassDesc type, Expr operand) implements Expr {}
+
+  /** target is null for static fields. */
+  record FieldGet(Expr target, ClassDesc owner, String name, ClassDesc type) implements Expr {}
+
+  record ArrayGet(Expr array, Expr index, ClassDesc type) implements Expr {}
+
+  record ArrayLength(Expr array) implements Expr {
+    @Override
+    public ClassDesc type() {
+      return Types.INT;
+    }
+  }
+
+  enum CallKind {
+    VIRTUAL,
+    STATIC,
+    SPECIAL_PRIVATE,
+    SUPER,
+    INTERFACE_SUPER,
+    THIS_CONSTRUCTOR,
+    SUPER_CONSTRUCTOR
+  }
+
+  /** target is null for static calls and constructor calls. */
+  record Call(
+      CallKind kind,
+      Expr target,
+      ClassDesc owner,
+      String name,
+      MethodTypeDesc descriptor,
+      List<Expr> args)
+      implements Expr {
+    public Call {
+      args = List.copyOf(args);
+    }
+
+    @Override
+    public ClassDesc type() {
+      return descriptor.returnType();
+    }
+  }
+
+  record New(ClassDesc type, MethodTypeDesc constructor, List<Expr> args) implements Expr {
+    public New {
+      args = List.copyOf(args);
+    }
+  }
+
+  /** type is the array type; dimensions are the explicit sizes. */
+  record NewArray(ClassDesc type, List<Expr> dimensions) implements Expr {
+    public NewArray {
+      dimensions = List.copyOf(dimensions);
+    }
+  }
+
+  record ArrayLiteral(ClassDesc type, List<Expr> elements) implements Expr {
+    public ArrayLiteral {
+      elements = List.copyOf(elements);
+    }
+  }
+
+  record InstanceOf(Expr operand, ClassDesc checked) implements Expr {
+    @Override
+    public ClassDesc type() {
+      return Types.BOOLEAN;
+    }
+  }
+
+  record Conditional(Expr condition, Expr whenTrue, Expr whenFalse, ClassDesc type)
+      implements Expr {}
+
+  /** Result of lcmp/fcmp/dcmp; only appears transiently before a branch consumes it. */
+  record Compare(Expr left, Expr right, boolean nanGreater) implements Expr {
+    @Override
+    public ClassDesc type() {
+      return Types.INT;
+    }
+  }
+}
