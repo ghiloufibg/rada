@@ -117,7 +117,10 @@ public final class Decompiler {
 
     List<ClassUnit.MethodSource> methods = new ArrayList<>();
     for (final ClassIr.MethodIr m : ir.methods()) {
-      methods.add(ConstructorFixes.apply(methodSource(ir, m, enumConstants(all))));
+      methods.add(
+          ConstructorFixes.apply(
+              methodSource(
+                  ir, m, enumConstants(all), switchMapTable(all), new OverloadCasts(all))));
     }
     methods = LambdaInlining.apply(ir, methods);
     methods =
@@ -157,7 +160,8 @@ public final class Decompiler {
       final String child = Types.internalName(info.inner());
       if (internalName.equals(nesting.parents().get(child))
           && all.containsKey(child)
-          && !consumed.contains(child)) {
+          && !consumed.contains(child)
+          && !isSwitchMapHolder(all.get(child))) {
         final int childFlags = info.outer() != null ? info.flags() : all.get(child).flags();
         children.add(unit(child, childFlags, false, all, nesting));
       }
@@ -212,7 +216,11 @@ public final class Decompiler {
   private ClassUnit.MethodSource methodSource(
       final ClassIr owner,
       final ClassIr.MethodIr m,
-      final java.util.function.Function<java.lang.constant.ClassDesc, List<String>> enums) {
+      final java.util.function.Function<java.lang.constant.ClassDesc, List<String>> enums,
+      final java.util.function.BiFunction<
+              java.lang.constant.ClassDesc, String, Map<Integer, String>>
+          switchMaps,
+      final OverloadCasts overloads) {
     if (m.failure() != null) {
       return new ClassUnit.MethodSource(m, List.of(), null, m.failure());
     }
@@ -230,8 +238,10 @@ public final class Decompiler {
               generics,
               EnumSwitchRecovery.apply(
                   SugarPipeline.apply(Structurer.structure(m.body(), level), m.body(), level),
-                  enums));
-      return new ClassUnit.MethodSource(m, parameterNames, statements, null, 0, false, generics);
+                  enums,
+                  switchMaps));
+      return new ClassUnit.MethodSource(
+          m, parameterNames, overloads.apply(statements), null, 0, false, generics);
     } catch (final RuntimeException e) {
       if (options.failFast()) {
         throw e;
@@ -273,5 +283,48 @@ public final class Decompiler {
   private static boolean isNotAClass(final ClassIr ir) {
     final String name = ir.type().displayName();
     return name.equals("package-info") || name.equals("module-info");
+  }
+
+  /**
+   * javac switches on an enum from another class through a helper class holding {@code
+   * $SwitchMap$...} arrays. Its static initialiser says which number belongs to which constant.
+   */
+  private static java.util.function.BiFunction<
+          java.lang.constant.ClassDesc, String, Map<Integer, String>>
+      switchMapTable(final Map<String, ClassIr> all) {
+    return (owner, field) -> {
+      final ClassIr helper = all.get(Types.internalName(owner));
+      if (helper == null) {
+        return null;
+      }
+      final Map<Integer, String> numbers = new java.util.TreeMap<>();
+      for (final ClassIr.MethodIr m : helper.methods()) {
+        if (!m.name().equals("<clinit>") || m.body() == null) {
+          continue;
+        }
+        for (final var block : m.body().cfg().blocks()) {
+          for (final Stmt s : block.statements()) {
+            if (s instanceof Stmt.Assign a
+                && a.target() instanceof dev.rada.ir.Expr.ArrayGet get
+                && get.array() instanceof dev.rada.ir.Expr.FieldGet table
+                && table.name().equals(field)
+                && get.index() instanceof dev.rada.ir.Expr.Call ordinal
+                && ordinal.target() instanceof dev.rada.ir.Expr.FieldGet constant
+                && a.value() instanceof dev.rada.ir.Expr.Literal number
+                && number.value() instanceof Integer k) {
+              numbers.put(k, constant.name());
+            }
+          }
+        }
+      }
+      return numbers;
+    };
+  }
+
+  /** The synthetic class javac makes to hold {@code $SwitchMap$} arrays; nothing to show for it. */
+  private static boolean isSwitchMapHolder(final ClassIr ir) {
+    return Flags.has(ir.flags(), Flags.SYNTHETIC)
+        && !ir.fields().isEmpty()
+        && ir.fields().stream().allMatch(f -> f.name().startsWith("$SwitchMap$"));
   }
 }

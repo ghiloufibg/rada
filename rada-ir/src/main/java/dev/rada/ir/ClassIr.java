@@ -18,7 +18,8 @@ public record ClassIr(
     int majorVersion,
     List<RecordComponent> recordComponents,
     ClassSignature signature,
-    List<ClassDesc> permittedSubclasses) {
+    List<ClassDesc> permittedSubclasses,
+    List<AnnotationIr> annotations) {
   public ClassIr {
     interfaces = List.copyOf(interfaces);
     fields = List.copyOf(fields);
@@ -26,6 +27,7 @@ public record ClassIr(
     innerClasses = List.copyOf(innerClasses);
     recordComponents = List.copyOf(recordComponents);
     permittedSubclasses = List.copyOf(permittedSubclasses);
+    annotations = List.copyOf(annotations);
   }
 
   public boolean isInterface() {
@@ -46,7 +48,16 @@ public record ClassIr(
 
   /** constant is the ConstantValue attribute value, or null. */
   public record FieldIr(
-      String name, ClassDesc type, int flags, Object constant, GenericType signature) {}
+      String name,
+      ClassDesc type,
+      int flags,
+      Object constant,
+      GenericType signature,
+      List<AnnotationIr> annotations) {
+    public FieldIr {
+      annotations = List.copyOf(annotations);
+    }
+  }
 
   public record RecordComponent(String name, ClassDesc type, GenericType signature) {}
 
@@ -58,17 +69,38 @@ public record ClassIr(
       List<ClassDesc> exceptions,
       MethodBody body,
       String failure,
-      MethodSignature signature) {
+      MethodSignature signature,
+      List<AnnotationIr> annotations,
+      AnnotationIr.Value annotationDefault) {
     public MethodIr {
       exceptions = List.copyOf(exceptions);
+      annotations = List.copyOf(annotations);
     }
 
     public MethodIr withBody(final MethodBody newBody) {
-      return new MethodIr(name, descriptor, flags, exceptions, newBody, failure, signature);
+      return new MethodIr(
+          name,
+          descriptor,
+          flags,
+          exceptions,
+          newBody,
+          failure,
+          signature,
+          annotations,
+          annotationDefault);
     }
 
     public MethodIr withFailure(final String message) {
-      return new MethodIr(name, descriptor, flags, exceptions, null, message, signature);
+      return new MethodIr(
+          name,
+          descriptor,
+          flags,
+          exceptions,
+          null,
+          message,
+          signature,
+          annotations,
+          annotationDefault);
     }
   }
 

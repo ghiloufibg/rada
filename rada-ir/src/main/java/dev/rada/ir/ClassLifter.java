@@ -38,7 +38,8 @@ public final class ClassLifter {
               f.fieldTypeSymbol(),
               f.flags().flagsMask(),
               constant,
-              fieldSignature(f)));
+              fieldSignature(f),
+              Annotations.of(f)));
     }
     final List<ClassIr.MethodIr> methods = new ArrayList<>();
     for (final MethodModel m : model.methods()) {
@@ -69,7 +70,8 @@ public final class ClassLifter {
         model.majorVersion(),
         recordComponents(model),
         classSignature(model),
-        permitted(model));
+        permitted(model),
+        Annotations.of(model));
   }
 
   private static ClassIr.MethodIr liftMethod(
@@ -86,7 +88,9 @@ public final class ClassLifter {
             exceptions,
             null,
             null,
-            methodSignature(m));
+            methodSignature(m),
+            Annotations.of(m),
+            Annotations.defaultOf(m));
     if (m.code().isEmpty()) {
       return shell;
     }

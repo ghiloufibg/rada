@@ -24,7 +24,57 @@ public final class ForEachRecovery {
   private ForEachRecovery() {}
 
   public static List<Stmt> apply(final List<Stmt> body) {
-    return Stmts.mapAllBlocks(body, block -> recover(block, body));
+    final List<Stmt> recovered = Stmts.mapAllBlocks(body, block -> recover(block, body));
+    final java.util.Set<Variable> loopVariables = new java.util.HashSet<>();
+    Stmts.forEachStatement(
+        recovered,
+        s -> {
+          if (s instanceof Stmt.ForEach f) {
+            loopVariables.add(f.variable());
+          }
+        });
+    if (loopVariables.isEmpty()) {
+      return recovered;
+    }
+    // Two loops that both name their variable `bound` share one Variable, so declaration placement
+    // declared it up front; each foreach declares its own, and the extra declaration would clash.
+    return Stmts.mapAllBlocks(
+        recovered,
+        block ->
+            block.stream()
+                .filter(
+                    s ->
+                        !(s instanceof Stmt.Declare d
+                            && d.init() == null
+                            && loopVariables.contains(d.variable())
+                            && !usedOutsideLoops(recovered, d.variable())))
+                .toList());
+  }
+
+  /** True when v is mentioned anywhere except inside a foreach that declares it. */
+  private static boolean usedOutsideLoops(final List<Stmt> block, final Variable v) {
+    for (final Stmt s : block) {
+      if (s instanceof Stmt.ForEach f && f.variable().equals(v)) {
+        if (Exprs.mentions(f.iterable(), v)) {
+          return true;
+        }
+        continue;
+      }
+      if (s instanceof Stmt.Declare d && d.variable().equals(v) && d.init() == null) {
+        continue;
+      }
+      for (final Expr e : Stmts.expressions(s)) {
+        if (Exprs.mentions(e, v)) {
+          return true;
+        }
+      }
+      for (final List<Stmt> inner : Stmts.blocks(s)) {
+        if (usedOutsideLoops(inner, v)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private static List<Stmt> recover(final List<Stmt> block, final List<Stmt> whole) {

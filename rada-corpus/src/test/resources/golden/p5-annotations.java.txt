@@ -1,0 +1,84 @@
+import java.util.Arrays;
+import java.lang.annotation.ElementType;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+public class Fixture {
+    private static String describe(Fixture.Info i) {
+        return i.value() + ',' + i.priority() + ',' + i.level() + ',' + i.type().getSimpleName() + ',' + Arrays.toString(i.tags()) + ',' + i.big() + ',' + i.letter() + ',' + i.flag() + ',' + i.ratio();
+    }
+
+    public static String run() throws Exception {
+        StringBuilder sb = new StringBuilder();
+        sb.append(Fixture.describe((Fixture.Info) Fixture.Annotated.class.getAnnotation(Fixture.Info.class))).append('|');
+        Field field = Fixture.Annotated.class.getField("count");
+        sb.append(field.isAnnotationPresent(Fixture.Marker.class)).append(Fixture.describe((Fixture.Info) field.getAnnotation(Fixture.Info.class))).append('|');
+        Method plain = Fixture.Annotated.class.getMethod("plain", new Class[0]);
+        sb.append(Fixture.describe((Fixture.Info) plain.getAnnotation(Fixture.Info.class))).append('|');
+        Fixture.Holder holder = (Fixture.Holder) Fixture.Annotated.class.getMethod("holder", new Class[0]).getAnnotation(Fixture.Holder.class);
+        sb.append(holder.infos().length).append(Fixture.describe(holder.infos()[1])).append(Fixture.describe(holder.single())).append('|');
+        sb.append(Fixture.Annotated.class.getMethod("old", new Class[0]).isAnnotationPresent(Deprecated.class)).append('|');
+        sb.append(Fixture.Info.class.isAnnotation()).append(((Retention) Fixture.Info.class.getAnnotation(Retention.class)).value());
+        return sb.toString();
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.TYPE, ElementType.METHOD, ElementType.FIELD})
+    @interface Info {
+        String value() default "none";
+
+        int priority() default 5;
+
+        Fixture.Level level() default Fixture.Level.LOW;
+
+        Class<?> type() default Object.class;
+
+        String[] tags() default {};
+
+        long big() default 10000000000L;
+
+        char letter() default 'x';
+
+        boolean flag() default false;
+
+        double ratio() default 1.5;
+    }
+
+    enum Level {
+        LOW,
+        HIGH;
+    }
+
+    @Fixture.Info(value = "on-class", priority = 9, level = Fixture.Level.HIGH, type = String.class, tags = {"a", "b"}, big = 7L, letter = 'q', flag = true, ratio = 2.25)
+    static class Annotated {
+        @Fixture.Marker
+        @Fixture.Info("field")
+        public int count;
+
+        @Fixture.Info
+        public void plain() {
+        }
+
+        @Fixture.Holder(infos = {@Fixture.Info("one"), @Fixture.Info(value = "two", priority = 2)})
+        public void holder() {
+        }
+
+        @Deprecated
+        public void old() {
+        }
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface Marker {
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @interface Holder {
+        Fixture.Info[] infos();
+
+        Fixture.Info single() default @Fixture.Info("inner");
+    }
+}

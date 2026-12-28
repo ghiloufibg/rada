@@ -61,9 +61,13 @@ public final class JavaPrinter {
     final boolean isInterface = ir.isInterface();
     final boolean isEnum = unit.enumConstants() != null;
     final boolean isRecord = ir.isRecord();
-    final StringBuilder head = new StringBuilder(indent);
+    final StringBuilder head =
+        new StringBuilder(annotationLines(ir.annotations(), indent)).append(indent);
     head.append(classModifiers(unit, isInterface, isEnum, isRecord, depth > 0));
-    head.append(isInterface ? "interface " : isEnum ? "enum " : isRecord ? "record " : "class ");
+    head.append(
+        Flags.has(ir.flags(), Flags.ANNOTATION)
+            ? "@interface "
+            : isInterface ? "interface " : isEnum ? "enum " : isRecord ? "record " : "class ");
     final var signature = ir.signature();
     head.append(unit.simpleName());
     if (signature != null) {
@@ -79,10 +83,13 @@ public final class JavaPrinter {
                           + c.name())
               .collect(Collectors.joining(", ", "(", ")")));
     }
+    final boolean isAnnotation = Flags.has(ir.flags(), Flags.ANNOTATION);
     final List<String> interfaces =
-        signature != null && signature.interfaces().size() == ir.interfaces().size()
-            ? signature.interfaces().stream().map(names::name).toList()
-            : ir.interfaces().stream().map(names::name).toList();
+        isAnnotation
+            ? List.of()
+            : signature != null && signature.interfaces().size() == ir.interfaces().size()
+                ? signature.interfaces().stream().map(names::name).toList()
+                : ir.interfaces().stream().map(names::name).toList();
     if (!isInterface
         && !isEnum
         && !isRecord
@@ -126,6 +133,47 @@ public final class JavaPrinter {
     }
     out.append(String.join("\n", members));
     out.append(indent).append("}\n");
+  }
+
+  /** One annotation per line, each indented, ready to put in front of a declaration. */
+  private String annotationLines(
+      final List<dev.rada.ir.AnnotationIr> annotations, final String indent) {
+    final StringBuilder sb = new StringBuilder();
+    for (final dev.rada.ir.AnnotationIr a : annotations) {
+      sb.append(indent).append(annotation(a)).append('\n');
+    }
+    return sb.toString();
+  }
+
+  private String annotation(final dev.rada.ir.AnnotationIr a) {
+    final StringBuilder sb = new StringBuilder("@").append(names.name(a.type()));
+    if (a.elements().isEmpty()) {
+      return sb.toString();
+    }
+    if (a.elements().size() == 1 && a.elements().get(0).name().equals("value")) {
+      return sb.append('(')
+          .append(annotationValue(a.elements().get(0).value()))
+          .append(')')
+          .toString();
+    }
+    return sb.append(
+            a.elements().stream()
+                .map(e -> e.name() + " = " + annotationValue(e.value()))
+                .collect(Collectors.joining(", ", "(", ")")))
+        .toString();
+  }
+
+  private String annotationValue(final dev.rada.ir.AnnotationIr.Value value) {
+    return switch (value) {
+      case dev.rada.ir.AnnotationIr.Value.Constant c -> exprPrinter.print(c.literal());
+      case dev.rada.ir.AnnotationIr.Value.EnumConstant e -> names.name(e.type()) + "." + e.name();
+      case dev.rada.ir.AnnotationIr.Value.ClassLiteral c -> names.name(c.type()) + ".class";
+      case dev.rada.ir.AnnotationIr.Value.Nested n -> annotation(n.annotation());
+      case dev.rada.ir.AnnotationIr.Value.Array a ->
+          a.values().stream()
+              .map(this::annotationValue)
+              .collect(Collectors.joining(", ", "{", "}"));
+    };
   }
 
   /** The members of a class body, as used for an enum constant that has its own body. */
@@ -230,7 +278,9 @@ public final class JavaPrinter {
       final boolean inInterface,
       final int depth,
       final dev.rada.ir.Expr initializer) {
-    final StringBuilder sb = new StringBuilder(INDENT.repeat(depth));
+    final StringBuilder sb =
+        new StringBuilder(annotationLines(f.annotations(), INDENT.repeat(depth)))
+            .append(INDENT.repeat(depth));
     if (!inInterface) {
       sb.append(visibility(f.flags()));
       if (Flags.has(f.flags(), Flags.STATIC)) {
@@ -299,7 +349,7 @@ public final class JavaPrinter {
       return null;
     }
     final String indent = INDENT.repeat(depth);
-    final StringBuilder sb = new StringBuilder();
+    final StringBuilder sb = new StringBuilder(annotationLines(m.annotations(), indent));
     if (isStaticInit) {
       if (source.failure() == null && (body == null || body.isEmpty())) {
         return null;
@@ -343,6 +393,9 @@ public final class JavaPrinter {
                         .collect(Collectors.joining(", "))
                     : m.exceptions().stream().map(names::name).collect(Collectors.joining(", ")));
       }
+    }
+    if (m.annotationDefault() != null) {
+      sb.append(" default ").append(annotationValue(m.annotationDefault()));
     }
     if (source.body() == null && source.failure() == null) {
       return sb.append(";\n").toString();

@@ -42,7 +42,9 @@ public final class ExpressionCleanup {
       }
       if (arithmetic(b.op())) {
         final Expr left = widenedOperand(b.left(), b.right());
-        final Expr right = widenedOperand(b.right(), b.left());
+        // the right operand is judged against the already simplified left one: if both casts went,
+        // the operation would run in int instead of long
+        final Expr right = widenedOperand(b.right(), left);
         if (left != b.left() || right != b.right()) {
           return new Binary(b.op(), left, right, b.type());
         }

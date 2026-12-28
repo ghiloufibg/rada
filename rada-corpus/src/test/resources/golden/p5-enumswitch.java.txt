@@ -1,0 +1,53 @@
+import java.util.concurrent.TimeUnit;
+
+public class Fixture {
+    static long nanos(TimeUnit unit, long amount) {
+        switch (unit) {
+            case NANOSECONDS:
+                return amount;
+            case MICROSECONDS:
+                return amount * 1000L;
+            case MILLISECONDS:
+                return amount * 1000000L;
+            default:
+                return -1L;
+        }
+    }
+
+    static String kind(Thread.State state) {
+        String r = "other";
+        switch (state) {
+            case NEW:
+                r = "new";
+                break;
+            case RUNNABLE:
+            case BLOCKED:
+                r = "active";
+                break;
+            case TERMINATED:
+                r = "done";
+        }
+        return r;
+    }
+
+    static int fallThrough(TimeUnit unit) {
+        int n = 0;
+        switch (unit) {
+            case SECONDS:
+                n++;
+            case MINUTES:
+                n += 10;
+                break;
+            case HOURS:
+                n = 100;
+                break;
+            default:
+                n = -5;
+        }
+        return n;
+    }
+
+    public static String run() {
+        return "" + Fixture.nanos(TimeUnit.NANOSECONDS, 3L) + ',' + Fixture.nanos(TimeUnit.MICROSECONDS, 3L) + ',' + Fixture.nanos(TimeUnit.MILLISECONDS, 3L) + ',' + Fixture.nanos(TimeUnit.DAYS, 3L) + '|' + Fixture.kind(Thread.State.NEW) + Fixture.kind(Thread.State.BLOCKED) + Fixture.kind(Thread.State.RUNNABLE) + Fixture.kind(Thread.State.TERMINATED) + Fixture.kind(Thread.State.WAITING) + '|' + Fixture.fallThrough(TimeUnit.SECONDS) + ',' + Fixture.fallThrough(TimeUnit.MINUTES) + ',' + Fixture.fallThrough(TimeUnit.HOURS) + ',' + Fixture.fallThrough(TimeUnit.DAYS);
+    }
+}

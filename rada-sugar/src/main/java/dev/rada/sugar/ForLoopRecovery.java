@@ -96,10 +96,30 @@ public final class ForLoopRecovery {
         continue;
       }
       final List<Stmt> newBody = parts.hasUpdates() ? body : body.subList(0, body.size() - count);
+      if (updatesUseBodyDeclarations(updateStatements, newBody)) {
+        // `for (...; ...; i += f(x))` cannot see an `x` declared inside the body
+        if (parts.hasUpdates()) {
+          return null;
+        }
+        continue;
+      }
       return new Recovered(
           new Stmt.For(inits, parts.condition(), updateStatements, newBody), inits.size());
     }
     return null;
+  }
+
+  private static boolean updatesUseBodyDeclarations(
+      final List<Stmt> updates, final List<Stmt> body) {
+    final List<Variable> declared = new ArrayList<>();
+    Stmts.forEachStatement(
+        body,
+        s -> {
+          if (s instanceof Stmt.Declare d) {
+            declared.add(d.variable());
+          }
+        });
+    return declared.stream().anyMatch(v -> Stmts.mentions(updates, v));
   }
 
   private static int trailingUpdates(final List<Stmt> body) {

@@ -34,7 +34,9 @@ class GoldenOutputTest {
           "p5-generics",
           "p5-switch",
           "p5-modern",
-          "p5-patterns");
+          "p5-patterns",
+          "p5-annotations",
+          "p5-enumswitch");
 
   static Stream<String> fixtures() {
     return FIXTURES.stream();

@@ -21,14 +21,29 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
  */
 @EnabledIfSystemProperty(named = "rada.realworld", matches = "true")
 class RealWorldValidationTest {
-  private record Subject(String name, String url, int release) {}
+  private record Subject(String name, String url, int release, List<String> dependencies) {
+    List<Path> classpath() {
+      return dependencies.stream().map(RealWorld::download).toList();
+    }
+  }
 
   private static final List<Subject> SUBJECTS =
       List.of(
           new Subject(
               "commons-lang3-3.17.0",
               "https://repo1.maven.org/maven2/org/apache/commons/commons-lang3/3.17.0/commons-lang3-3.17.0.jar",
-              8));
+              8,
+              List.of()),
+          new Subject(
+              "guava-23.3-jre",
+              "https://repo1.maven.org/maven2/com/google/guava/guava/23.3-jre/guava-23.3-jre.jar",
+              8,
+              List.of(
+                  "https://repo1.maven.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar",
+                  "https://repo1.maven.org/maven2/org/checkerframework/checker-compat-qual/2.0.0/checker-compat-qual-2.0.0.jar",
+                  "https://repo1.maven.org/maven2/com/google/errorprone/error_prone_annotations/2.0.18/error_prone_annotations-2.0.18.jar",
+                  "https://repo1.maven.org/maven2/com/google/j2objc/j2objc-annotations/1.1/j2objc-annotations-1.1.jar",
+                  "https://repo1.maven.org/maven2/org/codehaus/mojo/animal-sniffer-annotations/1.14/animal-sniffer-annotations-1.14.jar")));
 
   private static final Path WORK = Path.of("target/realworld");
 
@@ -73,7 +88,10 @@ class RealWorldValidationTest {
     RealWorld.write(sources, directory);
     final RealWorld.Compilation compilation =
         RealWorld.compile(
-            directory, WORK.resolve(subject.name() + "/rada-out"), subject.release(), List.of());
+            directory,
+            WORK.resolve(subject.name() + "/rada-out"),
+            subject.release(),
+            subject.classpath());
     return section("Ráða", sources.size(), millis, failedMethods, compilation);
   }
 
@@ -86,7 +104,10 @@ class RealWorldValidationTest {
     RealWorld.write(sources, directory);
     final RealWorld.Compilation compilation =
         RealWorld.compile(
-            directory, WORK.resolve(subject.name() + "/cfr-out"), subject.release(), List.of());
+            directory,
+            WORK.resolve(subject.name() + "/cfr-out"),
+            subject.release(),
+            subject.classpath());
     return section("CFR", sources.size(), millis, -1, compilation);
   }
 
@@ -120,7 +141,7 @@ class RealWorldValidationTest {
             directory,
             WORK.resolve(subject.name() + "/vineflower-out"),
             subject.release(),
-            List.of());
+            subject.classpath());
     return section("Vineflower", compilation.files(), millis, -1, compilation);
   }
 
