@@ -14,15 +14,18 @@ public final class Structurer {
   private Structurer() {}
 
   public static List<Stmt> structure(final MethodBody body) {
-    if (!body.cfg().tryRanges().isEmpty()) {
-      throw new RadaStructuringException("Exception handlers are not supported yet");
-    }
     final FlowGraph graph = new FlowGraph(body.cfg());
     graph.threadJumps();
     graph.mergeConditions();
     try {
-      return new Emitter(graph).run();
+      return new Emitter(graph, TryGroups.build(body.cfg())).run();
     } catch (final Emitter.Unstructured e) {
+      if (!body.cfg().tryRanges().isEmpty()) {
+        // A dispatch loop cannot express exception handlers, and dropping them would change the
+        // behaviour silently, so the method is reported as failed instead.
+        throw new RadaStructuringException(
+            "Cannot structure a method with exception handlers: " + e.getMessage(), e);
+      }
       LOG.debug("Falling back to a dispatch loop: {}", e.getMessage());
       return StateMachine.build(graph, body);
     }

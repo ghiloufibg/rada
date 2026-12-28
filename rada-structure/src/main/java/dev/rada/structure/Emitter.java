@@ -7,6 +7,7 @@ import dev.rada.ir.Exprs;
 import dev.rada.ir.Stmt;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -61,11 +62,14 @@ final class Emitter {
   private final Set<Integer> done = new HashSet<>();
   private final Deque<Scope> scopes = new ArrayDeque<>();
   private final Map<Integer, List<Integer>> predecessors;
+  private final List<TryGroups.Group> groups;
+  private final Set<TryGroups.Group> startedTries = new HashSet<>();
   private int labelCounter;
 
-  Emitter(final FlowGraph graph) {
+  Emitter(final FlowGraph graph, final List<TryGroups.Group> groups) {
+    this.groups = groups;
     this.graph = graph;
-    this.dominance = new Dominance(graph.entry(), graph.successors());
+    this.dominance = new Dominance(graph.entry(), withHandlerEdges(graph, groups));
     this.predecessors = graph.predecessors();
     findLoops();
     this.ipdom = postDominators();
@@ -175,26 +179,104 @@ final class Emitter {
         inlineTerminal(b, out);
         return;
       }
-      b = emitOne(b, out);
+      b = emitOne(b, follow, out);
     }
   }
 
-  private int emitOne(final int b, final List<Stmt> out) {
+  /** Handlers are reached by exceptions, not by edges; dominance needs them hanging off the try. */
+  private static Map<Integer, List<Integer>> withHandlerEdges(
+      final FlowGraph graph, final List<TryGroups.Group> groups) {
+    final Map<Integer, List<Integer>> edges = new LinkedHashMap<>();
+    graph.successors().forEach((k, v) -> edges.put(k, new ArrayList<>(v)));
+    for (final TryGroups.Group g : groups) {
+      for (final int handler : g.handlers()) {
+        edges.get(g.startBlock()).add(handler);
+      }
+    }
+    return edges;
+  }
+
+  private int emitOne(final int b, final int follow, final List<Stmt> out) {
     if (loops.containsKey(b)) {
       return emitLoop(b, out);
+    }
+    for (final TryGroups.Group g : groups) {
+      if (g.startBlock() == b && startedTries.add(g)) {
+        return emitTry(g, out);
+      }
     }
     done.add(b);
     final FlowGraph.Node node = graph.node(b);
     out.addAll(node.statements());
-    return emitTerminator(b, node.terminator(), out);
+    return emitTerminator(b, node.terminator(), follow, out);
   }
 
-  private int emitTerminator(final int b, final Cfg.Terminator terminator, final List<Stmt> out) {
+  private int emitTry(final TryGroups.Group group, final List<Stmt> out) {
+    final int after = tryExit(group);
+    final List<Stmt> body = region(group.startBlock(), after);
+    final List<Stmt.CatchClause> clauses = new ArrayList<>();
+    for (final TryGroups.Catch c : group.catches()) {
+      clauses.add(new Stmt.CatchClause(c.types(), c.variable(), region(c.handlerBlock(), after)));
+    }
+    List<Stmt> finallyBlock = null;
+    if (group.finallyHandler() >= 0) {
+      finallyBlock = new ArrayList<>(region(group.finallyHandler(), EXIT));
+      final int last = finallyBlock.size() - 1;
+      if (last >= 0
+          && finallyBlock.get(last) instanceof Stmt.Throw t
+          && t.value() instanceof Expr.Var v
+          && v.variable().equals(group.finallyVariable())) {
+        finallyBlock.remove(last);
+      }
+    }
+    out.add(
+        new Stmt.Try(
+            List.of(),
+            body,
+            clauses,
+            finallyBlock == null || finallyBlock.isEmpty() ? null : finallyBlock));
+    return after;
+  }
+
+  /**
+   * Where the try statement completes normally. javac lays out the body, then the handlers, then
+   * the code after: the body and every handler but the last end with a jump over what follows. When
+   * nothing jumps there, the statement never completes normally except through the last handler,
+   * and whatever follows it can equivalently sit inside that handler.
+   */
+  private int tryExit(final TryGroups.Group group) {
+    final Set<Integer> handlers = new HashSet<>(group.handlers());
+    final int lastHandler = Collections.max(group.handlers());
+    int best = Integer.MAX_VALUE;
+    for (final Map.Entry<Integer, FlowGraph.Node> e : graph.nodes().entrySet()) {
+      if (e.getKey() < group.startBlock() || e.getKey() >= lastHandler) {
+        continue;
+      }
+      for (final int s : e.getValue().terminator().successors()) {
+        if (s >= lastHandler && !handlers.contains(s) && !isJumpTarget(s) && !done.contains(s)) {
+          best = Math.min(best, s);
+        }
+      }
+    }
+    return best != Integer.MAX_VALUE ? best : EXIT;
+  }
+
+  private boolean isJumpTarget(final int target) {
+    for (final Scope s : scopes) {
+      if ((s.loop && s.continueTarget == target) || s.breakTarget == target) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private int emitTerminator(
+      final int b, final Cfg.Terminator terminator, final int follow, final List<Stmt> out) {
     return switch (terminator) {
       case Cfg.Terminator.End e -> EXIT;
       case Cfg.Terminator.Goto g -> g.target();
-      case Cfg.Terminator.Branch br -> emitBranch(b, br, out);
-      case Cfg.Terminator.Switch sw -> emitSwitch(b, sw, out);
+      case Cfg.Terminator.Branch br -> emitBranch(b, br, follow, out);
+      case Cfg.Terminator.Switch sw -> emitSwitch(b, sw, follow, out);
     };
   }
 
@@ -259,7 +341,8 @@ final class Emitter {
 
   // ---------------------------------------------------------------------------------------------
 
-  private int emitBranch(final int b, final Cfg.Terminator.Branch br, final List<Stmt> out) {
+  private int emitBranch(
+      final int b, final Cfg.Terminator.Branch br, final int follow, final List<Stmt> out) {
     final int merge = mergePoint(b);
     final int whenTrue = br.whenTrue();
     final int whenFalse = br.whenFalse();
@@ -277,8 +360,8 @@ final class Emitter {
       out.add(new Stmt.If(br.condition(), thenPart, elsePart));
       return merge;
     }
-    final List<Stmt> thenPart = region(whenTrue, EXIT);
-    final List<Stmt> elsePart = region(whenFalse, EXIT);
+    final List<Stmt> thenPart = region(whenTrue, follow);
+    final List<Stmt> elsePart = region(whenFalse, follow);
     final boolean thenDiverges = Divergence.always(thenPart);
     final boolean elseDiverges = Divergence.always(elsePart);
     if (thenDiverges && elseDiverges) {
@@ -315,7 +398,11 @@ final class Emitter {
     return !part.isEmpty() && part.get(part.size() - 1) instanceof Stmt.Continue;
   }
 
-  private int emitSwitch(final int b, final Cfg.Terminator.Switch sw, final List<Stmt> out) {
+  private int emitSwitch(
+      final int b,
+      final Cfg.Terminator.Switch sw,
+      final int enclosingFollow,
+      final List<Stmt> out) {
     final int merge = mergePoint(b);
     final Map<Integer, List<Integer>> keysByTarget = new LinkedHashMap<>();
     for (int i = 0; i < sw.keys().size(); i++) {
@@ -333,7 +420,8 @@ final class Emitter {
     final List<Integer> order = new ArrayList<>(bodies);
     for (int i = 0; i < order.size(); i++) {
       final int target = order.get(i);
-      final int follow = i + 1 < order.size() ? order.get(i + 1) : merge;
+      final int follow =
+          i + 1 < order.size() ? order.get(i + 1) : merge != EXIT ? merge : enclosingFollow;
       final List<Expr> labels = new ArrayList<>();
       for (final int key : keysByTarget.getOrDefault(target, List.of())) {
         labels.add(caseLabel(sw.selector(), key));
@@ -461,7 +549,7 @@ final class Emitter {
       body.addAll(graph.node(header).statements());
     } else {
       body.addAll(graph.node(header).statements());
-      final int next = emitTerminator(header, graph.node(header).terminator(), body);
+      final int next = emitTerminator(header, graph.node(header).terminator(), latch, body);
       emitFrom(next, latch, body);
       done.add(latch);
       body.addAll(graph.node(latch).statements());
@@ -494,7 +582,7 @@ final class Emitter {
     final Scope scope = new Scope(true, header, follow, loop.body());
     scopes.push(scope);
     final List<Stmt> body = new ArrayList<>(head.statements());
-    final int next = emitTerminator(header, head.terminator(), body);
+    final int next = emitTerminator(header, head.terminator(), header, body);
     emitFrom(next, header, body);
     scopes.pop();
     out.add(

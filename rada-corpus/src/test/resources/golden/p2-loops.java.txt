@@ -42,7 +42,6 @@ public class Fixture {
                     break;
                 }
                 sum += i;
-                continue;
             }
         }
         return sum;

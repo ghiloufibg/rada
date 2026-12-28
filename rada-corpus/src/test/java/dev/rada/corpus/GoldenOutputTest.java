@@ -18,7 +18,7 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 class GoldenOutputTest {
   private static final List<String> FIXTURES =
-      List.of("p1-fields", "p2-branches", "p2-loops", "p2-switch", "p2-variables");
+      List.of("p1-fields", "p2-branches", "p2-loops", "p2-switch", "p2-variables", "p3-exceptions");
 
   static Stream<String> fixtures() {
     return FIXTURES.stream();

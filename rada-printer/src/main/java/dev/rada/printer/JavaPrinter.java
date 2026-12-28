@@ -186,7 +186,7 @@ public final class JavaPrinter {
       if (source.failure() == null && (body == null || body.isEmpty())) {
         return null;
       }
-      sb.append(indent).append("static ");
+      sb.append(indent).append("static");
     } else {
       sb.append(indent)
           .append(
@@ -216,7 +216,10 @@ public final class JavaPrinter {
           .append(INDENT)
           .append("throw new UnsupportedOperationException(\"decompilation failed\");\n");
     } else {
-      final List<Stmt> printable = isConstructor ? withoutImplicitSuper(body) : body;
+      final List<Stmt> printable =
+          isConstructor
+              ? withoutImplicitSuper(body)
+              : isStaticInit ? unqualifiedStaticTargets(body, unit.ir().type()) : body;
       new StmtPrinter(exprPrinter, names, sb).block(printable, depth + 1);
     }
     sb.append(indent).append("}\n");
@@ -289,6 +292,30 @@ public final class JavaPrinter {
         && e.expr() instanceof dev.rada.ir.Expr.Call c
         && c.kind() == dev.rada.ir.Expr.CallKind.SUPER_CONSTRUCTOR
         && c.args().isEmpty();
+  }
+
+  /**
+   * A blank static final field may only be assigned by its simple name inside the static
+   * initializer; the qualified form is a compile error.
+   */
+  private static List<Stmt> unqualifiedStaticTargets(
+      final List<Stmt> body, final ClassDesc currentClass) {
+    return dev.rada.ir.Stmts.mapAllBlocks(
+        body,
+        block ->
+            block.stream()
+                .map(
+                    s ->
+                        s instanceof Stmt.Assign a
+                                && a.target() instanceof dev.rada.ir.Expr.FieldGet f
+                                && f.target() == null
+                                && f.owner().equals(currentClass)
+                            ? new Stmt.Assign(
+                                new dev.rada.ir.Expr.Var(
+                                    new dev.rada.ir.Variable(f.name(), f.type(), false)),
+                                a.value())
+                            : s)
+                .toList());
   }
 
   private static List<Stmt> withoutImplicitSuper(final List<Stmt> body) {

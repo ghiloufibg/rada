@@ -22,6 +22,7 @@ final class FlowGraph {
 
   private final Map<Integer, Node> nodes = new TreeMap<>();
   private final int entry;
+  private final Set<Integer> pinned = new HashSet<>();
 
   FlowGraph(final Cfg cfg) {
     this.entry = cfg.entry();
@@ -30,6 +31,13 @@ final class FlowGraph {
       successors.put(b.id(), b.terminator().successors());
     }
     final Set<Integer> reachable = new HashSet<>(Dominance.reversePostOrder(entry, successors));
+    final Map<Integer, Integer> blockByFirstInsn = new HashMap<>();
+    cfg.blocks().forEach(b -> blockByFirstInsn.put(b.firstInsn(), b.id()));
+    for (final Cfg.TryRange r : cfg.tryRanges()) {
+      reachable.addAll(Dominance.reversePostOrder(r.handlerBlock(), successors));
+      pinned.add(r.handlerBlock());
+      pinned.add(blockByFirstInsn.get(r.startInsn()));
+    }
     for (final Cfg.Block b : cfg.blocks()) {
       if (reachable.contains(b.id())) {
         nodes.put(b.id(), new Node(b.statements(), b.terminator()));
@@ -72,6 +80,7 @@ final class FlowGraph {
       for (final int id : new ArrayList<>(nodes.keySet())) {
         final Node node = nodes.get(id);
         if (id == entry
+            || pinned.contains(id)
             || node == null
             || !node.statements().isEmpty()
             || !(node.terminator() instanceof Cfg.Terminator.Goto g)
@@ -148,6 +157,7 @@ final class FlowGraph {
     return n != null
         && target != from
         && target != entry
+        && !pinned.contains(target)
         && n.statements().isEmpty()
         && n.terminator() instanceof Cfg.Terminator.Branch
         && preds.get(target).size() == 1

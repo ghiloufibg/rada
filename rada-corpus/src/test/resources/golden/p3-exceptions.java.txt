@@ -1,0 +1,258 @@
+public class Fixture {
+    private static final Object LOCK;
+
+    private static int counter;
+
+    static int parse(String s) {
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    static String catchAndContinue(String s) {
+        String result = "start";
+        try {
+            result = "parsed".concat(String.valueOf(Integer.parseInt(s)));
+        } catch (NumberFormatException e) {
+            result = "bad";
+        }
+        return result.concat("!");
+    }
+
+    static String multiCatch(int mode) {
+        try {
+            if (mode != 0) {
+                if (mode != 1) {
+                    if (mode != 2) {
+                        return "none";
+                    }
+                    throw new UnsupportedOperationException("unsupported");
+                }
+                throw new IllegalArgumentException("argument");
+            }
+            throw new IllegalStateException("state");
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return "first:".concat(e.getMessage());
+        } catch (RuntimeException e) {
+            return "second:".concat(e.getMessage());
+        }
+    }
+
+    static String nestedTry(int mode) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            sb.append("a");
+            try {
+                sb.append("b");
+                if (mode == 1) {
+                    throw new IllegalStateException("inner");
+                }
+                if (mode == 2) {
+                    throw new IllegalArgumentException("outer");
+                }
+                sb.append("c");
+            } catch (IllegalStateException e) {
+                sb.append("[").append(e.getMessage()).append("]");
+            }
+            sb.append("d");
+        } catch (IllegalArgumentException e2) {
+            sb.append("{").append(e2.getMessage()).append("}");
+        }
+        return sb.toString();
+    }
+
+    static String finallyNormal(StringBuilder log) {
+        try {
+            log.append("body;");
+        } finally {
+            log.append("finally;");
+        }
+        return log.toString();
+    }
+
+    static String finallyThrows(StringBuilder log) {
+        try {
+            try {
+                log.append("body;");
+                throw new IllegalStateException("boom");
+            } finally {
+                log.append("finally;");
+            }
+        } catch (IllegalStateException e) {
+            log.append("caught:").append(e.getMessage()).append(';');
+            return log.toString();
+        }
+    }
+
+    static int finallyReturn(StringBuilder log, boolean early) {
+        try {
+            if (!early) {
+                log.append("late;");
+                return 2;
+            }
+            return 1;
+        } finally {
+            log.append("cleanup;");
+        }
+    }
+
+    static String catchFinally(String s) {
+        StringBuilder log = new StringBuilder();
+        try {
+            log.append("try;");
+            int n = Integer.parseInt(s);
+            log.append(n).append(';');
+        } catch (NumberFormatException e) {
+            log.append("catch;");
+        } finally {
+            log.append("finally;");
+        }
+        log.append("after");
+        return log.toString();
+    }
+
+    static int finallyInLoop(int n) {
+        int total = 0;
+        for (int i = 0; i < n; i++) {
+            try {
+                if (i != 2) {
+                    if (i == 5) {
+                        break;
+                    }
+                    total += i;
+                    continue;
+                }
+                continue;
+            } finally {
+                total += 100;
+            }
+        }
+        return total;
+    }
+
+    static int overridingReturn() {
+        try {
+            return 1;
+        } finally {
+            System.out.print("");
+        }
+    }
+
+    static String rethrow(int mode) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            try {
+                if (mode > 0) {
+                    throw new IllegalStateException("original");
+                }
+                sb.append("ok;");
+            } catch (IllegalStateException e) {
+                sb.append("wrapping;");
+                throw new RuntimeException("wrapped:".concat(e.getMessage()), e);
+            }
+        } catch (RuntimeException e2) {
+            sb.append(e2.getMessage()).append(';').append(e2.getCause().getMessage());
+        }
+        return sb.toString();
+    }
+
+    static String tryWithResources(boolean failUse, boolean failClose) {
+        StringBuilder log = new StringBuilder();
+        try (Fixture.Resource r = new Fixture.Resource("r", log, failClose)) {
+            r.use(failUse);
+        } catch (RuntimeException e) {
+            log.append("caught:").append(e.getMessage());
+            Throwable[] local42 = e.getSuppressed();
+            int local52 = local42.length;
+            for (int local6 = 0; local6 < local52; local6++) {
+                Throwable s = local42[local6];
+                log.append("+suppressed:").append(s.getMessage());
+            }
+        }
+        return log.toString();
+    }
+
+    static String twoResources(boolean failUse) {
+        StringBuilder log = new StringBuilder();
+        try (Fixture.Resource a = new Fixture.Resource("a", log, false); Fixture.Resource b = new Fixture.Resource("b", log, false)) {
+            a.use(false);
+            b.use(failUse);
+        } catch (IllegalStateException e) {
+            log.append("caught:").append(e.getMessage());
+        }
+        return log.toString();
+    }
+
+    static int returnFromResource(StringBuilder log) {
+        try (Fixture.Resource r = new Fixture.Resource("x", log, false)) {
+            r.use(false);
+            return 7;
+        }
+    }
+
+    static int synchronizedBlock(int delta) {
+        synchronized (Fixture.LOCK) {
+            Fixture.counter += delta;
+            return Fixture.counter;
+        }
+    }
+
+    static void synchronizedThrows(boolean fail) {
+        synchronized (Fixture.LOCK) {
+            Fixture.counter++;
+            if (fail) {
+                throw new IllegalStateException("inside");
+            }
+        }
+    }
+
+    static String synchronizedCaught() {
+        try {
+            Fixture.synchronizedThrows(true);
+        } catch (IllegalStateException e) {
+            return new StringBuilder().append("caught:").append(e.getMessage()).append(":").append(Thread.holdsLock(Fixture.LOCK)).toString();
+        }
+        return "none";
+    }
+
+    public static String run() {
+        return new StringBuilder().append(Fixture.parse("42")).append(Fixture.parse("x")).append('|').append(Fixture.catchAndContinue("7")).append(Fixture.catchAndContinue("q")).append('|').append(Fixture.multiCatch(0)).append(Fixture.multiCatch(1)).append(Fixture.multiCatch(2)).append(Fixture.multiCatch(3)).append('|').append(Fixture.nestedTry(0)).append(',').append(Fixture.nestedTry(1)).append(',').append(Fixture.nestedTry(2)).append('|').append(Fixture.finallyNormal(new StringBuilder())).append('|').append(Fixture.finallyThrows(new StringBuilder())).append('|').append(Fixture.finallyReturn(new StringBuilder(), true)).append(Fixture.finallyReturn(new StringBuilder(), false)).append('|').append(Fixture.catchFinally("5")).append(',').append(Fixture.catchFinally("z")).append('|').append(Fixture.finallyInLoop(8)).append('|').append(Fixture.overridingReturn()).append('|').append(Fixture.rethrow(0)).append(',').append(Fixture.rethrow(1)).append('|').append(Fixture.tryWithResources(false, false)).append(',').append(Fixture.tryWithResources(true, false)).append(',').append(Fixture.tryWithResources(true, true)).append(',').append(Fixture.tryWithResources(false, true)).append('|').append(Fixture.twoResources(false)).append(',').append(Fixture.twoResources(true)).append('|').append(Fixture.returnFromResource(new StringBuilder())).append('|').append(Fixture.synchronizedBlock(3)).append(Fixture.synchronizedBlock(4)).append('|').append(Fixture.synchronizedCaught()).toString();
+    }
+
+    static {
+        LOCK = new Object();
+    }
+
+    static class Resource implements AutoCloseable {
+        final String name;
+
+        final StringBuilder log;
+
+        final boolean failOnClose;
+
+        Resource(String name, StringBuilder log, boolean failOnClose) {
+            this.name = name;
+            this.log = log;
+            this.failOnClose = failOnClose;
+            log.append("open:").append(name).append(';');
+        }
+
+        void use(boolean fail) {
+            this.log.append("use:").append(this.name).append(';');
+            if (!fail) {
+                return;
+            }
+            throw new IllegalStateException("use-".concat(this.name));
+        }
+
+        public void close() {
+            this.log.append("close:").append(this.name).append(';');
+            if (!this.failOnClose) {
+                return;
+            }
+            throw new IllegalArgumentException("close-".concat(this.name));
+        }
+    }
+}

@@ -22,6 +22,9 @@ public final class SugarPipeline {
     s = BooleanContext.apply(s, body.descriptor().returnType());
     s = ExpressionCleanup.apply(s);
     s = ControlFlowCleanup.apply(s);
+    s = FinallyCopyRemoval.apply(s);
+    s = TryRecovery.apply(s);
+    s = TempInlining.apply(s);
     final List<dev.rada.ir.Variable> declared = new ArrayList<>(body.parameters());
     if (body.thisVariable() != null) {
       declared.add(body.thisVariable());

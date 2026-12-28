@@ -48,7 +48,9 @@ public final class TempInlining {
   }
 
   private static boolean isTemp(final Variable v) {
-    return v.name().startsWith("tmp") || v.name().startsWith("stack");
+    return v.name().startsWith("tmp")
+        || v.name().startsWith("stack")
+        || v.name().startsWith("local");
   }
 
   private static int countMentions(final List<Stmt> whole, final Variable v) {
